@@ -1,0 +1,46 @@
+interface Sound:
+  fn speak() -> int
+
+interface Named:
+  fn name() -> string
+
+@Native
+class Base:
+  field code int: 1
+
+@Native
+class Dog(Base,Sound,Named):
+  fn speak() -> int:
+    return: this.code+10
+  fn name() -> string:
+    return: "dog"
+
+@Native
+class Cat(Sound,Named):
+  fn speak() -> int:
+    return: 20
+  fn name() -> string:
+    return: "cat"
+
+@Native
+class Puppy(Dog):
+  fn speak() -> int:
+    return: 30
+
+fn sound(value Sound) -> int:
+  return: value.speak()
+
+main:
+  set animal Sound: new Dog()
+  if: sound(animal) != 11
+    return: 1
+  set animal: new Cat()
+  if: sound(animal) != 20
+    return: 1
+  set animal: new Puppy()
+  if: sound(animal) != 30
+    return: 1
+  set name Named: new Dog()
+  if: name.name() != "dog"
+    return: 1
+  print: "PASS: native interface polymorphism"
