@@ -1,0 +1,9 @@
+@Native
+class A:
+  field value int
+@Native
+class B:
+  field value int
+main:
+  set a A: new B()
+  print: a.value
