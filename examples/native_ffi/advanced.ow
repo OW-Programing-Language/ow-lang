@@ -1,0 +1,20 @@
+extern fn owffi_alloc(value int) -> ptr
+extern fn owffi_read(handle ptr) -> int
+extern fn owffi_dispose(handle ptr) -> int
+extern fn owffi_apply(cb callback_int,value int) -> int
+
+fn twice(value int) -> int:
+  return: value*2
+
+main:
+  set handle: owffi_alloc(21)
+  if: handle == native_null()
+    return: 1
+  if: owffi_apply(native_callback("twice"),owffi_read(handle)) != 42
+    call: owffi_dispose(handle)
+    return: 1
+  call: owffi_dispose(handle)
+  set handle: native_null()
+  if: handle != native_null()
+    return: 1
+  print: "PASS: native pointers and callback"
