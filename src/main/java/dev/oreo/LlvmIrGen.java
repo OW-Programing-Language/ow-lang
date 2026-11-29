@@ -261,7 +261,8 @@ public class LlvmIrGen {
                             .append(" zeroinitializer, ").append(v.type)
                             .append("* ").append(ptr).append("\n");
                 } else {
-                    body.append("  ").append(ptr).append(" = alloca ")
+                    // Scalar storage must dominate every branch and loop use.
+                    entryAllocs.append("  ").append(ptr).append(" = alloca ")
                             .append(v.type).append("\n");
                 }
             } else {
