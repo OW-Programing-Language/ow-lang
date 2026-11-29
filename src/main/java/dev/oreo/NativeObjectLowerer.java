@@ -8,12 +8,15 @@ final class NativeObjectLowerer {
         List<Ast.ClassDecl> remaining = new ArrayList<>();
         Map<String,Ast.ClassDecl> all = new LinkedHashMap<>();
         for (Ast.ClassDecl c : program.classes) all.put(c.name,c);
+        Set<String> interfaces = new HashSet<>();
+        for (Ast.InterfaceDecl i : program.interfaces) interfaces.add(i.name);
         for (Ast.ClassDecl c : program.classes) {
             if (!c.annotations.contains("Native")) remaining.add(c);
-            else if (shapes.putIfAbsent(c.name,new NativeObjectShape(NativeInheritance.flatten(c,all,new HashSet<>()))) != null)
+            else if (shapes.putIfAbsent(c.name,new NativeObjectShape(NativeInheritance.flatten(c,all,interfaces,new HashSet<>()))) != null)
                 throw new RuntimeException("Duplicate native class: " + c.name);
         }
         if (shapes.isEmpty()) return program;
+        NativeInterfaces.add(shapes,program.interfaces,all);
         NativeObjectTypes types = new NativeObjectTypes(shapes,all,program.functions);
         List<Ast.FnDecl> functions = new ArrayList<>();
         for (Ast.FnDecl fn : program.functions) {
