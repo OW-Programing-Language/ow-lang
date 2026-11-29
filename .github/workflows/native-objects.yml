@@ -33,3 +33,16 @@ jobs:
           if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_object.ow target/invalid.ll; then
             exit 1
           fi
+      - name: Native runtime dispatch and reference ownership
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/polymorphism.ow target/poly.ll
+          clang -g -O0 -fsanitize=address,undefined target/poly.ll -o target/poly
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/poly | tee target/poly.out
+          grep -F 'PASS: native runtime polymorphism' target/poly.out
+      - name: Reject unrelated and narrowing references
+        run: |
+          for test in invalid_subtype invalid_downcast; do
+            if java -jar target/OwIDE.jar llvm "examples/native_ffi/$test.ow" target/invalid.ll; then
+              exit 1
+            fi
+          done
