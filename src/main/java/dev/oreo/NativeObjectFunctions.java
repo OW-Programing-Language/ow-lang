@@ -10,7 +10,8 @@ final class NativeObjectFunctions {
         List<String> types = init == null ? List.of() : init.paramTypes;
         List<Ast.Stmt> body = new ArrayList<>();
         body.add(new Ast.SetStmt("this","array",new Ast.CallExpr("array",
-                List.of(new Ast.IntLit(shape.fields.size()),new Ast.IntLit(0)))));
+                List.of(new Ast.IntLit(shape.fields.size()+1),new Ast.IntLit(0)))));
+        body.add(new Ast.SetIndexStmt("this",new Ast.IntLit(0),new Ast.IntLit(shape.tag)));
         for (Ast.FieldDecl field : shape.decl.fields)
             if (field.defaultValue != null)
                 body.add(new Ast.SetIndexStmt("this",new Ast.IntLit(shape.field(field.name)),field.defaultValue));
