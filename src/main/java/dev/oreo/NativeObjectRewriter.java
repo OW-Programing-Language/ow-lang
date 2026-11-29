@@ -73,4 +73,33 @@ final class NativeObjectRewriter {
             return e;
         throw error("unsupported expression " + e.getClass().getSimpleName());
     }
+
+    private Ast.Stmt assignment(Ast.SetStmt s, boolean root) {
+        if (s.name.equals("this")) throw error("cannot rebind this");
+        NativeObjectShape shape = objectType(s.value);
+        if (shape == null) {
+            if (objects.containsKey(s.name) || shapes.containsKey(s.typeName))
+                throw error("object binding requires same-class reference");
+            scalars.add(s.name);
+            return new Ast.SetStmt(s.name,s.typeName,scalar(s.value),s.span);
+        }
+        if (scalars.contains(s.name) || (objects.containsKey(s.name) && objects.get(s.name) != shape))
+            throw error("object binding cannot change type: " + s.name);
+        if (!root && !objects.containsKey(s.name))
+            throw error("declare native object locals outside control-flow blocks");
+        if (s.typeName != null && !s.typeName.equals(shape.decl.name))
+            throw error("object binding has incompatible declared type");
+        Ast.Expr value = s.value;
+        if (s.value instanceof Ast.NewExpr n)
+            value = new Ast.CallExpr(shape.symbol("new"),scalarArgs(n.args));
+        objects.put(s.name,shape);
+        return new Ast.SetStmt(s.name,"array",value,s.span);
+    }
+
+    List<Ast.Stmt> block(List<Ast.Stmt> source, boolean root) {
+        if (source == null) return null;
+        List<Ast.Stmt> result = new ArrayList<>();
+        for (Ast.Stmt s : source) result.add(statement(s,root));
+        return result;
+    }
 }
