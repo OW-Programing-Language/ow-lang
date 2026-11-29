@@ -1,0 +1,8 @@
+@Native
+class Counter:
+  field value int
+
+main:
+  set c: new Counter()
+  set invalid: [c]
+  print: len(invalid)
