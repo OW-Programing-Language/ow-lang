@@ -52,3 +52,21 @@ jobs:
           clang -g -O0 -fsanitize=address,undefined target/fields.ll -o target/fields
           ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/fields | tee target/fields.out
           grep -F 'PASS: native heterogeneous fields' target/fields.out
+      - name: Interface dispatch and invalid contracts
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/interfaces.ow target/interfaces.ll
+          clang -fsanitize=address,undefined target/interfaces.ll -o target/interfaces
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/interfaces
+          if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_interface.ow target/invalid.ll; then
+            exit 1
+          fi
+      - name: Reject strong-reference cycles
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/object_cycle.ow target/cycle.ll
+          clang target/cycle.ll -o target/cycle
+          ulimit -c 0
+          set +e
+          ./target/cycle
+          code=$?
+          set -e
+          test "$code" -eq 134
