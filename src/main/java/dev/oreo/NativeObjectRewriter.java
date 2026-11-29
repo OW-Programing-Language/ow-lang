@@ -48,7 +48,7 @@ final class NativeObjectRewriter {
     private NativeObjectShape objectType(Ast.Expr value) {
         if (value instanceof Ast.NewExpr n) {
             NativeObjectShape shape = shapes.get(n.className);
-            if (shape == null) throw error("class is not @Native: " + n.className);
+            if (shape == null || shape.contract) throw error("not a concrete @Native class: " + n.className);
             return shape;
         }
         if (value instanceof Ast.Var v) return objects.get(v.name);
