@@ -89,6 +89,7 @@ public class LlvmIrGen {
         out.append("declare i8* @calloc(i64, i64)\n");
         out.append("declare void @free(i8*)\n");
         out.append("declare void @abort() noreturn\n");
+        out.append("@.fmt_float = private constant [7 x i8] c\"%.15g\\0A\\00\"\n");
         out.append("@.fmt_int = private constant [4 x i8] c\"%d\\0A\\00\"\n");
         out.append("@.fmt_str = private constant [4 x i8] c\"%s\\0A\\00\"\n");
         out.append("@.bool_true = private constant [5 x i8] c\"true\\00\"\n");
@@ -357,6 +358,11 @@ public class LlvmIrGen {
                         .append(" = getelementptr [4 x i8], [4 x i8]* @.fmt_str, i32 0, i32 0\n");
                 body.append("  call i32 (i8*, ...) @printf(i8* ").append(fmtPtr)
                         .append(", i8* ").append(boolText).append(")\n");
+            } else if (v.type.equals("double")) {
+                body.append("  ").append(fmtPtr)
+                        .append(" = getelementptr [7 x i8], [7 x i8]* @.fmt_float, i32 0, i32 0\n");
+                body.append("  call i32 (i8*, ...) @printf(i8* ").append(fmtPtr)
+                        .append(", double ").append(v.ref).append(")\n");
             } else if (v.type.equals("i32")) {
                 body.append("  ").append(fmtPtr)
                         .append(" = getelementptr [4 x i8], [4 x i8]* @.fmt_int, i32 0, i32 0\n");
