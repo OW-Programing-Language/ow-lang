@@ -23,6 +23,11 @@ jobs:
           ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/objects > target/objects.native
           diff -u target/objects.interpreted target/objects.native
           grep -F 'PASS: native object' target/objects.native
+      - name: Native inherited layout and virtual self dispatch
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/inheritance.ow target/inheritance.ll
+          clang -fsanitize=address,undefined target/inheritance.ll -o target/inheritance
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/inheritance
       - name: Reject object escape
         run: |
           if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_object.ow target/invalid.ll; then
