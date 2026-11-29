@@ -9,7 +9,7 @@ final class NativeObjectDispatch {
         List<Ast.Expr> args = names.stream().map(n -> (Ast.Expr)new Ast.Var(n)).toList();
         for (NativeObjectShape child : types.shapes.values()) {
             if (child == base || !base.accepts(child)) continue;
-            Ast.Expr tag = new Ast.IndexExpr(new Ast.Var("this"),new Ast.IntLit(0));
+            Ast.Expr tag = new Ast.CallExpr("__ow_obj_builtin_get_int",List.of(new Ast.Var("this"),new Ast.StringLit("$type")));
             Ast.Expr condition = new Ast.Compare("==",tag,new Ast.IntLit(child.tag));
             Ast.Stmt invoke = new Ast.ReturnStmt(new Ast.CallExpr(child.symbol(method.name),args));
             body.add(new Ast.IfStmt(condition,List.of(invoke),List.of()));
