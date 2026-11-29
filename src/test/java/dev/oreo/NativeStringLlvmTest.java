@@ -79,7 +79,7 @@ public class NativeStringLlvmTest {
                   if: "42" == 42
                     print: 1
                 """));
-        assertTrue(e.getMessage().contains("two integers or two strings"));
+        assertTrue(e.getMessage().contains("numbers or two strings"));
     }
 
     @Test public void mismatchedStringArgumentFailsAtCompileTime() {
@@ -126,6 +126,6 @@ public class NativeStringLlvmTest {
                 main:
                   print: "a" + 42
                 """));
-        assertTrue(e.getMessage().contains("string + string only"));
+        assertTrue(e.getMessage().contains("numbers or string + string"));
     }
 }

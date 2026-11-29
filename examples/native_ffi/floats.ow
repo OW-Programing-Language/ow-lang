@@ -1,0 +1,19 @@
+extern fn owffi_half(value float) -> float
+
+fn multiply(a float,b float) -> float:
+  return: a*b
+
+main:
+  set x: multiply(2.5,4.0)
+  if: x != 10.0
+    return: 1
+  if: x/4 != 2.5
+    return: 1
+  if: owffi_half(5.0) != 2.5
+    return: 1
+  if: 1.5+2 != 3.5
+    return: 1
+  if: 1.5 >= 2.0
+    return: 1
+  print: 2.5
+  print: "PASS: native floats and C double ABI"

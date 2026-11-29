@@ -1,0 +1,9 @@
+extern fn owffi_add(a int, b int) -> int
+extern fn owffi_utf8(label string, expected int) -> int
+
+main:
+  print: owffi_add(19,23)
+  set label: "hé" + "llo"
+  print: owffi_utf8(label,6)
+  print: label
+  print: owffi_utf8("O" + "W",2)

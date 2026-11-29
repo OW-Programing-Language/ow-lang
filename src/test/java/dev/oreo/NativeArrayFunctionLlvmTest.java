@@ -137,7 +137,7 @@ public class NativeArrayFunctionLlvmTest {
 
     @Test public void unsupportedFunctionTypeFailsExplicitly() {
         RuntimeException e = assertThrows(RuntimeException.class, () -> ir("""
-                fn unsupported(value float) -> int:
+                fn unsupported(value unsupported_type) -> int:
                   return: 1
                 main:
                   print: 0

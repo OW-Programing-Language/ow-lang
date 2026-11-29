@@ -38,6 +38,10 @@ public class LlvmIrGen {
         functionNames.clear();
         functionSignatures.clear();
         for (Ast.FnDecl fn : program.functions) {
+            if (fn.name.startsWith("__ow_ffi_") || (fn.annotations.contains("NativeExtern") &&
+                    Set.of("main", "printf", "strcmp", "strlen", "memcpy", "calloc", "free", "abort").contains(fn.name))) {
+                throw new RuntimeException("LLVM backend: reserved foreign symbol: " + fn.name);
+            }
             if (fn.name.startsWith("__ow_native_array_") || fn.name.startsWith("__ow_native_string_")
                     || fn.name.startsWith("__ow_native_strarray_")
                     || fn.name.startsWith("__ow_native_intmap_")
@@ -56,7 +60,7 @@ public class LlvmIrGen {
 
         StringBuilder fnsCode = new StringBuilder();
         for (Ast.FnDecl fn : program.functions) {
-            fnsCode.append(emitFunction(fn));
+            fnsCode.append(fn.annotations.contains("NativeExtern") ? emitExtern(fn) : emitFunction(fn));
         }
         fnsCode.append(emitMain(program.mainBody));
 
@@ -85,6 +89,7 @@ public class LlvmIrGen {
         out.append("declare i8* @calloc(i64, i64)\n");
         out.append("declare void @free(i8*)\n");
         out.append("declare void @abort() noreturn\n");
+        out.append("@.fmt_float = private constant [7 x i8] c\"%.15g\\0A\\00\"\n");
         out.append("@.fmt_int = private constant [4 x i8] c\"%d\\0A\\00\"\n");
         out.append("@.fmt_str = private constant [4 x i8] c\"%s\\0A\\00\"\n");
         out.append("@.bool_true = private constant [5 x i8] c\"true\\00\"\n");
@@ -113,6 +118,42 @@ public class LlvmIrGen {
      * Array-returning functions require a final explicit return to avoid a
      * silently synthesized null array on fallthrough.
      */
+    // C receives borrowed, NUL-terminated UTF-8 only during the call.
+    // The OW wrapper owns and releases every incoming managed reference.
+    private String emitExtern(Ast.FnDecl fn) {
+        StringJoiner declared = new StringJoiner(", ");
+        StringJoiner wrapper = new StringJoiner(", ");
+        StringJoiner passed = new StringJoiner(", ");
+        StringBuilder prepare = new StringBuilder(), cleanup = new StringBuilder();
+        for (int i = 0; i < fn.paramTypes.size(); i++) {
+            String arg = "%a" + i;
+            String type = fn.paramTypes.get(i);
+            if ("string".equals(type)) {
+                declared.add("i8*");
+                wrapper.add("%ow.string " + arg);
+                prepare.append("  %bytes").append(i).append(" = extractvalue %ow.string ")
+                       .append(arg).append(", 0\n");
+                passed.add("i8* %bytes" + i);
+                cleanup.append("  call void @__ow_native_string_release(%ow.string ")
+                       .append(arg).append(")\n");
+            } else if (Set.of("int", "float", "ptr", "callback_int").contains(type)) {
+                String abi = llvmType(type);
+                declared.add(abi);
+                wrapper.add(abi + " " + arg);
+                passed.add(abi + " " + arg);
+            } else {
+                throw new RuntimeException("Unsupported extern parameter: " + type);
+            }
+        }
+        String result = llvmType(fn.returnType);
+        if (!Set.of("i32", "double", "i8*").contains(result))
+            throw new RuntimeException("extern fn requires int, float or ptr result");
+        return "declare " + result + " @" + fn.name + "(" + declared + ")\n"
+                + "define " + result + " @__ow_ffi_" + fn.name + "(" + wrapper + ") {\nentry:\n"
+                + prepare + "  %result = call " + result + " @" + fn.name + "(" + passed + ")\n"
+                + cleanup + "  ret " + result + " %result\n}\n\n";
+    }
+
     private String emitFunction(Ast.FnDecl fn) {
         body = new StringBuilder();
         entryAllocs = new StringBuilder();
@@ -173,6 +214,10 @@ public class LlvmIrGen {
                 || currentReturnType.equals("%ow.strmap*")
                 || currentReturnType.equals("%ow.mixedmap*")) {
             body.append("  ret ").append(currentReturnType).append(" null\n");
+        } else if (currentReturnType.equals("i8*") || currentReturnType.equals("i32 (i32)*")) {
+            body.append("  ret ").append(currentReturnType).append(" null\n");
+        } else if (currentReturnType.equals("double")) {
+            body.append("  ret double 0.000000e+00\n");
         } else {
             body.append("  ret i32 0\n");
         }
@@ -216,7 +261,8 @@ public class LlvmIrGen {
                             .append(" zeroinitializer, ").append(v.type)
                             .append("* ").append(ptr).append("\n");
                 } else {
-                    body.append("  ").append(ptr).append(" = alloca ")
+                    // Scalar storage must dominate every branch and loop use.
+                    entryAllocs.append("  ").append(ptr).append(" = alloca ")
                             .append(v.type).append("\n");
                 }
             } else {
@@ -318,6 +364,11 @@ public class LlvmIrGen {
                         .append(" = getelementptr [4 x i8], [4 x i8]* @.fmt_str, i32 0, i32 0\n");
                 body.append("  call i32 (i8*, ...) @printf(i8* ").append(fmtPtr)
                         .append(", i8* ").append(boolText).append(")\n");
+            } else if (v.type.equals("double")) {
+                body.append("  ").append(fmtPtr)
+                        .append(" = getelementptr [7 x i8], [7 x i8]* @.fmt_float, i32 0, i32 0\n");
+                body.append("  call i32 (i8*, ...) @printf(i8* ").append(fmtPtr)
+                        .append(", double ").append(v.ref).append(")\n");
             } else if (v.type.equals("i32")) {
                 body.append("  ").append(fmtPtr)
                         .append(" = getelementptr [4 x i8], [4 x i8]* @.fmt_int, i32 0, i32 0\n");
@@ -404,6 +455,36 @@ public class LlvmIrGen {
         throw new RuntimeException("Unknown stmt: " + st.getClass());
     }
 
+    private Value toFloat(Value v) {
+        if (v.type.equals("double")) return v;
+        if (!v.type.equals("i32")) throw new RuntimeException("LLVM float operands must be numeric");
+        String t = newTemp();
+        body.append("  ").append(t).append(" = sitofp i32 ").append(v.ref).append(" to double\n");
+        return new Value(t, "double");
+    }
+
+    private Value floatBinary(String op, Value l, Value r, boolean compare) {
+        l = toFloat(l);
+        r = toFloat(r);
+        String instr = switch (op) {
+            case "+" -> "fadd";
+            case "-" -> "fsub";
+            case "*" -> "fmul";
+            case "/" -> "fdiv";
+            case "==" -> "fcmp oeq";
+            case "!=" -> "fcmp une";
+            case "<" -> "fcmp olt";
+            case ">" -> "fcmp ogt";
+            case "<=" -> "fcmp ole";
+            case ">=" -> "fcmp oge";
+            default -> throw new RuntimeException("Unsupported float operator: " + op);
+        };
+        String t = newTemp();
+        body.append("  ").append(t).append(" = ").append(instr).append(" double ")
+                .append(l.ref).append(", ").append(r.ref).append("\n");
+        return new Value(t, compare ? "i1" : "double");
+    }
+
     private Value genCond(Ast.Expr e) {
         Value v = genExpr(e);
         if (v.type.equals("i1")) return v;
@@ -416,6 +497,9 @@ public class LlvmIrGen {
     }
 
     private Value genExpr(Ast.Expr e) {
+        if (e instanceof Ast.FloatLit f) {
+            return new Value(String.format(Locale.ROOT, "0x%016X", Double.doubleToRawLongBits(f.value)), "double");
+        }
         if (e instanceof Ast.IntLit i) {
             return new Value(Integer.toString(i.value), "i32");
         }
@@ -609,8 +693,11 @@ public class LlvmIrGen {
                 if (r.owned) releaseManaged(r);
                 return new Value(concatenated, "%ow.string", true);
             }
+            if (l.type.equals("double") || r.type.equals("double")) {
+                return floatBinary(b.op, l, r, false);
+            }
             if (!l.type.equals("i32") || !r.type.equals("i32")) {
-                throw new RuntimeException("LLVM backend: native arithmetic supports i32 or string + string only");
+                throw new RuntimeException("LLVM backend: native arithmetic requires numbers or string + string");
             }
             String op = switch (b.op) {
                 case "+" -> "add";
@@ -648,8 +735,19 @@ public class LlvmIrGen {
                         .append(" i32 ").append(compared).append(", 0\n");
                 return new Value(result, "i1");
             }
+            if (l.type.equals("i8*") && r.type.equals("i8*")) {
+                if (!c.op.equals("==") && !c.op.equals("!="))
+                    throw new RuntimeException("Native pointers support equality only");
+                String t = newTemp();
+                body.append("  ").append(t).append(" = icmp ").append(c.op.equals("==") ? "eq" : "ne")
+                        .append(" i8* ").append(l.ref).append(", ").append(r.ref).append("\n");
+                return new Value(t, "i1");
+            }
+            if (l.type.equals("double") || r.type.equals("double")) {
+                return floatBinary(c.op, l, r, true);
+            }
             if (!l.type.equals("i32") || !r.type.equals("i32")) {
-                throw new RuntimeException("LLVM backend: comparisons require two integers or two strings");
+                throw new RuntimeException("LLVM backend: comparisons require numbers or two strings");
             }
             String pred = switch (c.op) {
                 case "==" -> "eq";
@@ -666,6 +764,19 @@ public class LlvmIrGen {
             return new Value(t, "i1");
         }
         if (e instanceof Ast.CallExpr call) {
+            if (call.name.equals("native_null")) {
+                if (!call.args.isEmpty()) throw new RuntimeException("native_null takes no arguments");
+                return new Value("null", "i8*");
+            }
+            if (call.name.equals("native_callback")) {
+                if (call.args.size() != 1 || !(call.args.get(0) instanceof Ast.StringLit name))
+                    throw new RuntimeException("native_callback requires a literal function name");
+                Ast.FnDecl target = functionSignatures.get(name.value);
+                if (target == null || target.annotations.contains("NativeExtern") ||
+                        !target.paramTypes.equals(List.of("int")) || !"int".equals(target.returnType))
+                    throw new RuntimeException("native_callback requires fn(int) -> int");
+                return new Value("@" + name.value, "i32 (i32)*");
+            }
             if (call.name.startsWith("map_")) {
                 return genIntegerMapBuiltin(call);
             }
@@ -742,7 +853,8 @@ public class LlvmIrGen {
             String type = llvmType(signature.returnType);
             String t = newTemp();
             body.append("  ").append(t).append(" = call ").append(type).append(" @")
-                    .append(call.name).append("(").append(args).append(")\n");
+                    .append(signature.annotations.contains("NativeExtern") ? "__ow_ffi_" + call.name : call.name)
+                    .append("(").append(args).append(")\n");
             return new Value(t, type, isManaged(type));
         }
         throw new RuntimeException("Unknown expr: " + e.getClass());
@@ -1750,6 +1862,9 @@ public class LlvmIrGen {
         if (declaredType == null || declaredType.equals("int") || declaredType.equals("bool")) {
             return "i32";
         }
+        if (declaredType.equals("float")) return "double";
+        if (declaredType.equals("ptr")) return "i8*";
+        if (declaredType.equals("callback_int")) return "i32 (i32)*";
         if (declaredType.equals("array") || declaredType.equals("list")) {
             return "%ow.array";
         }

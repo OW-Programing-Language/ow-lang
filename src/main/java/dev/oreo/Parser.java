@@ -37,11 +37,14 @@ public class Parser {
                     validateAnnotations(annotations, Set.of("Test", "BeforeEach", "AfterEach"), "function");
                     fns.add(parseFnDecl(annotations));
                 } else if (matchIdent("class")) {
-                    validateAnnotations(annotations, Set.of("Service", "Controller", "Repository"), "class");
+                    validateAnnotations(annotations, Set.of("Service", "Controller", "Repository", "Native"), "class");
                     classes.add(parseClass(annotations));
                 } else {
                     throw err("OW annotation must precede a function or class");
                 }
+            } else if (matchIdent("extern")) {
+                if (!matchIdent("fn")) throw err("Expected fn after extern");
+                fns.add(parseExternFn());
             } else if (matchIdent("fn")) {
                 fns.add(parseFnDecl());
             } else if (matchIdent("enum")) {
@@ -91,7 +94,7 @@ public class Parser {
         while (match(Type.AT)) {
             String name = expect(Type.IDENT).text;
             if (!Set.of("Test", "BeforeEach", "AfterEach", "Service", "Controller",
-                        "Inject", "GetMapping", "PostMapping", "Transactional", "Repository").contains(name))
+                        "Inject", "GetMapping", "PostMapping", "Transactional", "Repository", "Native").contains(name))
                 throw err("Unsupported OW annotation @" + name);
             if (!names.add(name)) throw err("Duplicate OW annotation @" + name);
             String annotation = name;
@@ -142,6 +145,22 @@ public class Parser {
         FunctionBody body = parseFunctionBody(legacyReturnType);
         return new Ast.FnDecl(name, params.names, body.statements(), annotations,
                               params.types, body.returnType());
+    }
+
+    // Native foreign declarations have no body and use an explicit C ABI.
+    private Ast.FnDecl parseExternFn() {
+        String name = expect(Type.IDENT).text;
+        ParamSpec params = parseTypedParamList();
+        String result = parseReturnType();
+        if (!Set.of("int", "float", "ptr").contains(result == null ? "" : result))
+            throw err("extern fn requires explicit -> int, float or ptr");
+        for (String type : params.types) {
+            if (!Set.of("int", "string", "float", "ptr", "callback_int").contains(type == null ? "" : type))
+                throw err("extern fn parameters must be int, float, string, ptr or callback_int");
+        }
+        expect(Type.NEWLINE);
+        return new Ast.FnDecl(name, params.names, List.of(),
+                List.of("NativeExtern"), params.types, result);
     }
 
     // enum Name:

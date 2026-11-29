@@ -1,0 +1,52 @@
+name: OW native FFI
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+jobs:
+  ffi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - run: mvn -B -q -DskipTests package
+      - name: Compile, link and execute with sanitizer
+        run: |
+          java -jar target/OwIDE.jar check examples/native_ffi/main.ow
+          java -jar target/OwIDE.jar llvm examples/native_ffi/main.ow target/ffi.ll
+          clang -g -O0 -fsanitize=address,undefined target/ffi.ll examples/native_ffi/host.c -o target/ffi
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/ffi > target/ffi.out
+          printf '42\n1\nhéllo\n1\n' > target/ffi.expected
+          diff -u target/ffi.expected target/ffi.out
+          if java -jar target/OwIDE.jar run examples/native_ffi/main.ow; then
+            echo "Interpreter must reject extern calls"
+            exit 1
+          fi
+      - name: Verify native floating-point subset
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/floats.ow target/floats.ll
+          clang target/floats.ll examples/native_ffi/host.c -o target/floats
+          ./target/floats | tee target/floats.out
+          grep -Fx '2.5' target/floats.out
+          grep -F 'PASS: native floats' target/floats.out
+      - name: Verify native opaque pointers and callbacks
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/advanced.ow target/advanced.ll
+          clang -fsanitize=address,undefined target/advanced.ll examples/native_ffi/advanced.c -o target/advanced
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/advanced
+      - name: Validate scalar control-flow dominance
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/control_flow.ow target/control-flow.ll
+          clang -fsanitize=address,undefined target/control-flow.ll -o target/control-flow
+          ./target/control-flow
+      - name: Reject unsupported foreign ABI
+        run: |
+          printf 'extern fn wrong(x array) -> int\nmain:\n  print: 0\n' > target/invalid.ow
+          if java -jar target/OwIDE.jar llvm target/invalid.ow target/invalid.ll; then
+            exit 1
+          fi
