@@ -38,6 +38,10 @@ public class LlvmIrGen {
         functionNames.clear();
         functionSignatures.clear();
         for (Ast.FnDecl fn : program.functions) {
+            if (fn.name.startsWith("__ow_ffi_") || (fn.annotations.contains("NativeExtern") &&
+                    Set.of("main", "printf", "strcmp", "strlen", "memcpy", "calloc", "free", "abort").contains(fn.name))) {
+                throw new RuntimeException("LLVM backend: reserved foreign symbol: " + fn.name);
+            }
             if (fn.name.startsWith("__ow_native_array_") || fn.name.startsWith("__ow_native_string_")
                     || fn.name.startsWith("__ow_native_strarray_")
                     || fn.name.startsWith("__ow_native_intmap_")
@@ -56,7 +60,7 @@ public class LlvmIrGen {
 
         StringBuilder fnsCode = new StringBuilder();
         for (Ast.FnDecl fn : program.functions) {
-            fnsCode.append(emitFunction(fn));
+            fnsCode.append(fn.annotations.contains("NativeExtern") ? emitExtern(fn) : emitFunction(fn));
         }
         fnsCode.append(emitMain(program.mainBody));
 
@@ -742,7 +746,8 @@ public class LlvmIrGen {
             String type = llvmType(signature.returnType);
             String t = newTemp();
             body.append("  ").append(t).append(" = call ").append(type).append(" @")
-                    .append(call.name).append("(").append(args).append(")\n");
+                    .append(signature.annotations.contains("NativeExtern") ? "__ow_ffi_" + call.name : call.name)
+                    .append("(").append(args).append(")\n");
             return new Value(t, type, isManaged(type));
         }
         throw new RuntimeException("Unknown expr: " + e.getClass());
