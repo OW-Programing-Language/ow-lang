@@ -16,7 +16,7 @@ public class NativeNestedMapLlvmTest {
                   set config: { database: { host: "localhost", port: 5432 } }
                   print: config["database"]["port"]
                 """);
-        assertTrue(ll.contains("%ow.mixed = type { i32, i32, %ow.string, i8* }"));
+        assertTrue(ll.contains("%ow.mixed = type { i32, i32, %ow.string, i8*, double }"));
         assertTrue(ll.contains("call %ow.mixed @__ow_native_mixed_wrap_mixedmap("));
         assertTrue(ll.contains("call %ow.mixed @__ow_native_nested_index("));
     }
