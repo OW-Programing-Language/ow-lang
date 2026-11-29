@@ -37,7 +37,9 @@ final class NativeMixedMapIr {
                   call void @__ow_native_string_retain(%ow.string %text)
                   br label %done
                 checkMap:
-                  %mapTag = icmp uge i32 %tag, 2
+                  %mapLow = icmp uge i32 %tag, 2
+                  %mapHigh = icmp ule i32 %tag, 4
+                  %mapTag = and i1 %mapLow, %mapHigh
                   br i1 %mapTag, label %retainMap, label %done
                 retainMap:
                   call void @__ow_native_nested_retain(%ow.mixed %value)
@@ -56,7 +58,9 @@ final class NativeMixedMapIr {
                   call void @__ow_native_string_release(%ow.string %text)
                   br label %done
                 checkMap:
-                  %mapTag = icmp uge i32 %tag, 2
+                  %mapLow = icmp uge i32 %tag, 2
+                  %mapHigh = icmp ule i32 %tag, 4
+                  %mapTag = and i1 %mapLow, %mapHigh
                   br i1 %mapTag, label %releaseMap, label %done
                 releaseMap:
                   call void @__ow_native_nested_release(%ow.mixed %value)
