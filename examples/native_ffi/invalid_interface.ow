@@ -1,0 +1,8 @@
+interface Sound:
+  fn speak() -> int
+@Native
+class Dog(Sound):
+  field value int
+main:
+  set dog: new Dog()
+  print: dog.value
