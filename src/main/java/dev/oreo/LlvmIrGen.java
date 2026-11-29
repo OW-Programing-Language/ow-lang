@@ -49,7 +49,7 @@ public class LlvmIrGen {
                     || fn.name.startsWith("__ow_native_mixedmap_")
                     || fn.name.startsWith("__ow_native_mixed_")
                     || fn.name.startsWith("__ow_native_nested_")
-                    || fn.name.startsWith("__ow_native_mixedarray_")) {
+                    || fn.name.startsWith("__ow_native_mixedarray_") || fn.name.startsWith("__ow_native_obj_")) {
                 throw new RuntimeException("LLVM backend: reserved native runtime function name: " + fn.name);
             }
             if (!functionNames.add(fn.name)) {
@@ -909,6 +909,11 @@ public class LlvmIrGen {
     private Value genObjectBuiltin(Ast.CallExpr call) {
         String op = call.name.substring("__ow_obj_builtin_".length());
         if (op.equals("alloc")) return createMixedMap();
+        if (op.equals("trap")) {
+            body.append("  call void @abort()\n");
+            return new Value("0","i32");
+        }
+        if (op.equals("same") || op.equals("different")) return objectIdentity(call,op.equals("same"));
         Value object = genExpr(call.args.get(0));
         if (!object.type.equals("%ow.mixedmap*")) throw new RuntimeException("Invalid object receiver");
         if (!object.owned) retainManaged(object);
@@ -950,6 +955,20 @@ public class LlvmIrGen {
                 .append(", %ow.string ").append(key.ref).append(", %ow.mixed ").append(value.ref).append(")\n");
         releaseManaged(object);
         return new Value("0","i32");
+    }
+
+    private Value objectIdentity(Ast.CallExpr call,boolean equal) {
+        Value left = genExpr(call.args.get(0));
+        if (!left.type.equals("%ow.mixedmap*")) throw new RuntimeException("Invalid object identity operand");
+        if (!left.owned) retainManaged(left);
+        Value right = genExpr(call.args.get(1));
+        if (!right.type.equals("%ow.mixedmap*")) throw new RuntimeException("Invalid object identity operand");
+        String t = newTemp();
+        body.append("  ").append(t).append(" = icmp ").append(equal ? "eq" : "ne")
+            .append(" %ow.mixedmap* ").append(left.ref).append(", ").append(right.ref).append("\n");
+        releaseManaged(left);
+        if (right.owned) releaseManaged(right);
+        return new Value(t,"i1");
     }
 
     private Value createStringMap() {
