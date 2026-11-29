@@ -102,4 +102,27 @@ final class NativeObjectRewriter {
         for (Ast.Stmt s : source) result.add(statement(s,root));
         return result;
     }
+
+    private Ast.Stmt statement(Ast.Stmt s, boolean root) {
+        if (s instanceof Ast.SetStmt a) return assignment(a,root);
+        if (s instanceof Ast.SetFieldStmt f) {
+            String name = receiver(f.target);
+            return new Ast.SetIndexStmt(name,new Ast.IntLit(objects.get(name).field(f.field)),scalar(f.value));
+        }
+        if (s instanceof Ast.SetIndexStmt i) {
+            if (objects.containsKey(i.name)) throw error("raw object indexing is forbidden");
+            return new Ast.SetIndexStmt(i.name,scalar(i.index),scalar(i.value));
+        }
+        if (s instanceof Ast.IfStmt i)
+            return new Ast.IfStmt(scalar(i.condition),block(i.thenBody,false),block(i.elseBody,false));
+        if (s instanceof Ast.WhileStmt w)
+            return new Ast.WhileStmt(scalar(w.condition),block(w.body,false));
+        if (s instanceof Ast.PrintStmt p) return new Ast.PrintStmt(scalar(p.value));
+        if (s instanceof Ast.CallStmt c) return new Ast.CallStmt(scalar(c.call));
+        if (s instanceof Ast.ReturnStmt r) {
+            if (constructor) throw error("native constructors cannot explicitly return");
+            return new Ast.ReturnStmt(scalar(r.value));
+        }
+        throw error("unsupported statement " + s.getClass().getSimpleName());
+    }
 }
