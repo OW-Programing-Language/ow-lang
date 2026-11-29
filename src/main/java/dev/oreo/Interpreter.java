@@ -892,6 +892,9 @@ public class Interpreter {
     }
 
     private Object invokeFunction(Ast.FnDecl fn, List<Object> args) {
+        if (fn.annotations.contains("NativeExtern")) {
+            throw new RuntimeException("extern fn " + fn.name + " requires native compilation");
+        }
         if (fn.params.size() != args.size()) {
             throw new RuntimeException("Function " + fn.name + " expects "
                     + fn.params.size() + " args, got " + args.size());
