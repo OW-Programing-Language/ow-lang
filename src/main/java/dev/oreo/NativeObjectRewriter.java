@@ -88,17 +88,7 @@ final class NativeObjectRewriter {
             String name = receiver(f.target);
             return new Ast.IndexExpr(new Ast.Var(name),new Ast.IntLit(objects.get(name).field(f.field)));
         }
-        if (e instanceof Ast.MethodCall m) {
-            String name = receiver(m.target);
-            NativeObjectShape shape = objects.get(name);
-            Ast.MethodDecl method = shape.methods.get(m.method);
-            if (method == null || m.method.equals("new"))
-                throw shape.error("unknown callable method " + m.method);
-            List<Ast.Expr> args = new ArrayList<>();
-            args.add(new Ast.Var(name));
-            args.addAll(scalarArgs(m.args));
-            return new Ast.CallExpr(shape.symbol(m.method),args);
-        }
+        if (e instanceof Ast.MethodCall m) return methodCall(m);
         if (e instanceof Ast.BinOp b)
             return new Ast.BinOp(b.op,scalar(b.left),scalar(b.right),b.span);
         if (e instanceof Ast.Compare c)
@@ -116,6 +106,18 @@ final class NativeObjectRewriter {
         throw error("unsupported expression " + e.getClass().getSimpleName());
     }
 
+    private Ast.Expr methodCall(Ast.MethodCall m) {
+        String name = receiver(m.target);
+        NativeObjectShape shape = objects.get(name);
+        Ast.MethodDecl method = shape.methods.get(m.method);
+        if (method == null || m.method.equals("new"))
+            throw shape.error("unknown callable method " + m.method);
+        List<Ast.Expr> args = new ArrayList<>();
+        args.add(new Ast.Var(name));
+        args.addAll(typedArgs(m.args,method.paramTypes));
+        return new Ast.CallExpr(shape.dispatch(m.method),args);
+    }
+
     private Ast.Stmt assignment(Ast.SetStmt s, boolean root) {
         if (s.name.equals("this")) throw error("cannot rebind this");
         NativeObjectShape shape = objectType(s.value);
@@ -125,16 +127,16 @@ final class NativeObjectRewriter {
             scalars.add(s.name);
             return new Ast.SetStmt(s.name,s.typeName,scalar(s.value),s.span);
         }
-        if (scalars.contains(s.name) || (objects.containsKey(s.name) && objects.get(s.name) != shape))
-            throw error("object binding cannot change type: " + s.name);
+        NativeObjectShape expected = objects.get(s.name);
+        if (expected == null) expected = s.typeName == null ? shape : shapes.get(s.typeName);
+        if (scalars.contains(s.name) || expected == null || !expected.accepts(shape))
+            throw error("incompatible object binding: " + s.name);
         if (!root && !objects.containsKey(s.name))
             throw error("declare native object locals outside control-flow blocks");
-        if (s.typeName != null && !s.typeName.equals(shape.decl.name))
+        if (s.typeName != null && !s.typeName.equals(expected.decl.name))
             throw error("object binding has incompatible declared type");
-        Ast.Expr value = s.value;
-        if (s.value instanceof Ast.NewExpr n)
-            value = new Ast.CallExpr(shape.symbol("new"),scalarArgs(n.args));
-        objects.put(s.name,shape);
+        Ast.Expr value = typed(s.value,expected.decl.name);
+        objects.put(s.name,expected);
         return new Ast.SetStmt(s.name,"array",value,s.span);
     }
 
@@ -160,10 +162,13 @@ final class NativeObjectRewriter {
         if (s instanceof Ast.WhileStmt w)
             return new Ast.WhileStmt(scalar(w.condition),block(w.body,false));
         if (s instanceof Ast.PrintStmt p) return new Ast.PrintStmt(scalar(p.value));
-        if (s instanceof Ast.CallStmt c) return new Ast.CallStmt(scalar(c.call));
+        if (s instanceof Ast.CallStmt c) {
+            NativeObjectShape shape = objectType(c.call);
+            return new Ast.CallStmt(shape == null ? scalar(c.call) : typed(c.call,shape.decl.name));
+        }
         if (s instanceof Ast.ReturnStmt r) {
             if (constructor) throw error("native constructors cannot explicitly return");
-            return new Ast.ReturnStmt(scalar(r.value));
+            return new Ast.ReturnStmt(typed(r.value,resultType));
         }
         throw error("unsupported statement " + s.getClass().getSimpleName());
     }
