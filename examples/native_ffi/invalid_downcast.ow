@@ -1,0 +1,10 @@
+@Native
+class Base:
+  field value int
+@Native
+class Child(Base):
+  field more int
+main:
+  set base Base: new Child()
+  set child Child: base
+  print: child.more
