@@ -136,19 +136,22 @@ public class LlvmIrGen {
                 passed.add("i8* %bytes" + i);
                 cleanup.append("  call void @__ow_native_string_release(%ow.string ")
                        .append(arg).append(")\n");
-            } else if ("int".equals(type)) {
-                declared.add("i32");
-                wrapper.add("i32 " + arg);
-                passed.add("i32 " + arg);
+            } else if ("int".equals(type) || "float".equals(type)) {
+                String abi = llvmType(type);
+                declared.add(abi);
+                wrapper.add(abi + " " + arg);
+                passed.add(abi + " " + arg);
             } else {
                 throw new RuntimeException("Unsupported extern parameter: " + type);
             }
         }
-        if (!"int".equals(fn.returnType)) throw new RuntimeException("extern fn requires int result");
-        return "declare i32 @" + fn.name + "(" + declared + ")\n"
-                + "define i32 @__ow_ffi_" + fn.name + "(" + wrapper + ") {\nentry:\n"
-                + prepare + "  %result = call i32 @" + fn.name + "(" + passed + ")\n"
-                + cleanup + "  ret i32 %result\n}\n\n";
+        String result = llvmType(fn.returnType);
+        if (!result.equals("i32") && !result.equals("double"))
+            throw new RuntimeException("extern fn requires int or float result");
+        return "declare " + result + " @" + fn.name + "(" + declared + ")\n"
+                + "define " + result + " @__ow_ffi_" + fn.name + "(" + wrapper + ") {\nentry:\n"
+                + prepare + "  %result = call " + result + " @" + fn.name + "(" + passed + ")\n"
+                + cleanup + "  ret " + result + " %result\n}\n\n";
     }
 
     private String emitFunction(Ast.FnDecl fn) {
