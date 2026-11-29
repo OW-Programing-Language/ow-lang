@@ -46,3 +46,9 @@ jobs:
               exit 1
             fi
           done
+      - name: Heterogeneous fields and ownership
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/object_fields.ow target/fields.ll
+          clang -g -O0 -fsanitize=address,undefined target/fields.ll -o target/fields
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/fields | tee target/fields.out
+          grep -F 'PASS: native heterogeneous fields' target/fields.out
