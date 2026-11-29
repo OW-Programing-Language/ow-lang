@@ -14,19 +14,18 @@ final class NativeObjectLowerer {
                 throw new RuntimeException("Duplicate native class: " + c.name);
         }
         if (shapes.isEmpty()) return program;
+        NativeObjectTypes types = new NativeObjectTypes(shapes,all,program.functions);
         List<Ast.FnDecl> functions = new ArrayList<>();
         for (Ast.FnDecl fn : program.functions) {
             if (fn.name.startsWith("__ow_obj_"))
                 throw new RuntimeException("Reserved native object symbol: " + fn.name);
-            if (shapes.containsKey(fn.returnType) || fn.paramTypes.stream().anyMatch(shapes::containsKey))
-                throw new RuntimeException("Native object parameters/results are not supported yet");
-            NativeObjectRewriter rewriter = new NativeObjectRewriter(shapes,fn.params,null,false);
+            NativeObjectRewriter rewriter = new NativeObjectRewriter(types,fn.params,fn.paramTypes,null,false,fn.returnType);
             functions.add(new Ast.FnDecl(fn.name,fn.params,rewriter.block(fn.body,true),
-                    fn.annotations,fn.paramTypes,fn.returnType));
+                    fn.annotations,types.abi(fn.paramTypes),types.abi(fn.returnType)));
         }
         for (NativeObjectShape shape : shapes.values())
-            functions.addAll(NativeObjectFunctions.generate(shapes,shape));
-        NativeObjectRewriter main = new NativeObjectRewriter(shapes,List.of(),null,false);
+            functions.addAll(NativeObjectFunctions.generate(types,shape));
+        NativeObjectRewriter main = new NativeObjectRewriter(types,List.of(),List.of(),null,false,"int");
         return new Ast.Program(program.imports,functions,program.enums,program.interfaces,
                 remaining,program.models,program.moduleTypes,program.modules,program.functors,
                 program.functorTypes,program.moduleAliases,main.block(program.mainBody,true));
