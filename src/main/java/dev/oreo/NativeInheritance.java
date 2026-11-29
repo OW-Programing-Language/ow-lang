@@ -3,14 +3,18 @@ package dev.oreo;
 import java.util.*;
 
 final class NativeInheritance {
-    static Ast.ClassDecl flatten(Ast.ClassDecl c, Map<String,Ast.ClassDecl> all, Set<String> visiting) {
+    static Ast.ClassDecl flatten(Ast.ClassDecl c, Map<String,Ast.ClassDecl> all, Set<String> interfaces, Set<String> visiting) {
         if (!visiting.add(c.name)) throw new RuntimeException("Native inheritance cycle: " + c.name);
-        if (c.supers.isEmpty()) { visiting.remove(c.name); return c; }
-        if (c.supers.size() != 1) throw new RuntimeException("Native classes support single inheritance only");
-        Ast.ClassDecl parent = all.get(c.supers.get(0));
+        List<String> bases = c.supers.stream().filter(n -> !interfaces.contains(n)).toList();
+        if (bases.isEmpty()) {
+            visiting.remove(c.name);
+            return new Ast.ClassDecl(c.name,List.of(),c.fields,c.methods,c.annotations);
+        }
+        if (bases.size() != 1) throw new RuntimeException("Native classes support one concrete base");
+        Ast.ClassDecl parent = all.get(bases.get(0));
         if (parent == null || !parent.annotations.equals(List.of("Native")))
             throw new RuntimeException("Native parent must be @Native");
-        parent = flatten(parent,all,visiting);
+        parent = flatten(parent,all,interfaces,visiting);
         new NativeObjectShape(parent);
         List<Ast.FieldDecl> fields = new ArrayList<>(parent.fields);
         fields.addAll(c.fields);
