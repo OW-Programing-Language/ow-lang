@@ -37,7 +37,7 @@ public class Parser {
                     validateAnnotations(annotations, Set.of("Test", "BeforeEach", "AfterEach"), "function");
                     fns.add(parseFnDecl(annotations));
                 } else if (matchIdent("class")) {
-                    validateAnnotations(annotations, Set.of("Service", "Controller", "Repository"), "class");
+                    validateAnnotations(annotations, Set.of("Service", "Controller", "Repository", "Native"), "class");
                     classes.add(parseClass(annotations));
                 } else {
                     throw err("OW annotation must precede a function or class");
@@ -94,7 +94,7 @@ public class Parser {
         while (match(Type.AT)) {
             String name = expect(Type.IDENT).text;
             if (!Set.of("Test", "BeforeEach", "AfterEach", "Service", "Controller",
-                        "Inject", "GetMapping", "PostMapping", "Transactional", "Repository").contains(name))
+                        "Inject", "GetMapping", "PostMapping", "Transactional", "Repository", "Native").contains(name))
                 throw err("Unsupported OW annotation @" + name);
             if (!names.add(name)) throw err("Duplicate OW annotation @" + name);
             String annotation = name;
