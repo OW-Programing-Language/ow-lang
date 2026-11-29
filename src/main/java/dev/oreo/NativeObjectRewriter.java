@@ -7,11 +7,19 @@ final class NativeObjectRewriter {
     final Map<String,NativeObjectShape> objects = new HashMap<>();
     final Set<String> scalars = new HashSet<>();
     final boolean constructor;
+    final NativeObjectTypes types;
+    final String resultType;
 
-    NativeObjectRewriter(Map<String,NativeObjectShape> shapes, List<String> params,
-                         NativeObjectShape self, boolean constructor) {
-        this.shapes = shapes;
-        this.scalars.addAll(params);
+    NativeObjectRewriter(NativeObjectTypes types, List<String> params, List<String> paramTypes,
+                         NativeObjectShape self, boolean constructor, String resultType) {
+        this.types = types;
+        this.shapes = types.shapes;
+        this.resultType = resultType;
+        for (int i=0;i<params.size();i++) {
+            NativeObjectShape shape = shapes.get(paramTypes.get(i));
+            if (shape == null) scalars.add(params.get(i));
+            else objects.put(params.get(i),shape);
+        }
         this.constructor = constructor;
         if (self != null) objects.put("this",self);
     }
@@ -36,6 +44,14 @@ final class NativeObjectRewriter {
             return shape;
         }
         if (value instanceof Ast.Var v) return objects.get(v.name);
+        if (value instanceof Ast.CallExpr call) {
+            Ast.FnDecl fn = types.functions.get(call.name);
+            if (fn != null) return shapes.get(fn.returnType);
+        }
+        if (value instanceof Ast.MethodCall m) {
+            Ast.MethodDecl method = objects.get(receiver(m.target)).methods.get(m.method);
+            if (method != null) return shapes.get(method.returnType);
+        }
         return null;
     }
 
