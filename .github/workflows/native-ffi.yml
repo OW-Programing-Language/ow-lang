@@ -27,6 +27,13 @@ jobs:
             echo "Interpreter must reject extern calls"
             exit 1
           fi
+      - name: Verify native floating-point subset
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/floats.ow target/floats.ll
+          clang target/floats.ll examples/native_ffi/host.c -o target/floats
+          ./target/floats | tee target/floats.out
+          grep -Fx '2.5' target/floats.out
+          grep -F 'PASS: native floats' target/floats.out
       - name: Reject unsupported foreign ABI
         run: |
           printf 'extern fn wrong(x array) -> int\nmain:\n  print: 0\n' > target/invalid.ow
