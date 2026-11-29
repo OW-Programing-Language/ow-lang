@@ -5,6 +5,7 @@ import java.util.*;
 final class NativeObjectShape {
     final Ast.ClassDecl decl;
     int tag;
+    boolean contract;
     final Set<String> ancestors = new LinkedHashSet<>();
 
     boolean accepts(NativeObjectShape other) {
