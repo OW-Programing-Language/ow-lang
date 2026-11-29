@@ -443,6 +443,36 @@ public class LlvmIrGen {
         throw new RuntimeException("Unknown stmt: " + st.getClass());
     }
 
+    private Value toFloat(Value v) {
+        if (v.type.equals("double")) return v;
+        if (!v.type.equals("i32")) throw new RuntimeException("LLVM float operands must be numeric");
+        String t = newTemp();
+        body.append("  ").append(t).append(" = sitofp i32 ").append(v.ref).append(" to double\n");
+        return new Value(t, "double");
+    }
+
+    private Value floatBinary(String op, Value l, Value r, boolean compare) {
+        l = toFloat(l);
+        r = toFloat(r);
+        String instr = switch (op) {
+            case "+" -> "fadd";
+            case "-" -> "fsub";
+            case "*" -> "fmul";
+            case "/" -> "fdiv";
+            case "==" -> "fcmp oeq";
+            case "!=" -> "fcmp une";
+            case "<" -> "fcmp olt";
+            case ">" -> "fcmp ogt";
+            case "<=" -> "fcmp ole";
+            case ">=" -> "fcmp oge";
+            default -> throw new RuntimeException("Unsupported float operator: " + op);
+        };
+        String t = newTemp();
+        body.append("  ").append(t).append(" = ").append(instr).append(" double ")
+                .append(l.ref).append(", ").append(r.ref).append("\n");
+        return new Value(t, compare ? "i1" : "double");
+    }
+
     private Value genCond(Ast.Expr e) {
         Value v = genExpr(e);
         if (v.type.equals("i1")) return v;
@@ -651,8 +681,11 @@ public class LlvmIrGen {
                 if (r.owned) releaseManaged(r);
                 return new Value(concatenated, "%ow.string", true);
             }
+            if (l.type.equals("double") || r.type.equals("double")) {
+                return floatBinary(b.op, l, r, false);
+            }
             if (!l.type.equals("i32") || !r.type.equals("i32")) {
-                throw new RuntimeException("LLVM backend: native arithmetic supports i32 or string + string only");
+                throw new RuntimeException("LLVM backend: native arithmetic requires numbers or string + string");
             }
             String op = switch (b.op) {
                 case "+" -> "add";
@@ -690,8 +723,11 @@ public class LlvmIrGen {
                         .append(" i32 ").append(compared).append(", 0\n");
                 return new Value(result, "i1");
             }
+            if (l.type.equals("double") || r.type.equals("double")) {
+                return floatBinary(c.op, l, r, true);
+            }
             if (!l.type.equals("i32") || !r.type.equals("i32")) {
-                throw new RuntimeException("LLVM backend: comparisons require two integers or two strings");
+                throw new RuntimeException("LLVM backend: comparisons require numbers or two strings");
             }
             String pred = switch (c.op) {
                 case "==" -> "eq";
