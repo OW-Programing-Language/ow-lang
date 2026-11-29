@@ -210,6 +210,8 @@ public class LlvmIrGen {
                 || currentReturnType.equals("%ow.strmap*")
                 || currentReturnType.equals("%ow.mixedmap*")) {
             body.append("  ret ").append(currentReturnType).append(" null\n");
+        } else if (currentReturnType.equals("double")) {
+            body.append("  ret double 0.000000e+00\n");
         } else {
             body.append("  ret i32 0\n");
         }
@@ -453,6 +455,9 @@ public class LlvmIrGen {
     }
 
     private Value genExpr(Ast.Expr e) {
+        if (e instanceof Ast.FloatLit f) {
+            return new Value(String.format(Locale.ROOT, "0x%016X", Double.doubleToRawLongBits(f.value)), "double");
+        }
         if (e instanceof Ast.IntLit i) {
             return new Value(Integer.toString(i.value), "i32");
         }
@@ -1788,6 +1793,7 @@ public class LlvmIrGen {
         if (declaredType == null || declaredType.equals("int") || declaredType.equals("bool")) {
             return "i32";
         }
+        if (declaredType.equals("float")) return "double";
         if (declaredType.equals("array") || declaredType.equals("list")) {
             return "%ow.array";
         }
