@@ -1,0 +1,44 @@
+@Native
+class Counter:
+  field value int
+  field title string: "counter"
+  field ratio float: 1.5
+  fn new(n int):
+    set this.value: n
+  fn get() -> int:
+    return: this.value
+  fn name() -> string:
+    return: this.title
+
+@Native
+class Child(Counter):
+  fn get() -> int:
+    return: this.value*2
+
+@Native
+class Holder:
+  field child Counter
+  fn new(c Counter):
+    set this.child: c
+  fn get() -> Counter:
+    return: this.child
+
+main:
+  set child Counter: new Child(12)
+  set box: new Holder(child)
+  set child: new Counter(3)
+  if: box.child.get() != 24
+    return: 1
+  set alias: box.get()
+  set alias.title: "alive"
+  set alias.ratio: 2.5
+  if: box.child.name() != "alive"
+    return: 1
+  if: box.child.ratio != 2.5
+    return: 1
+  set box.child: child
+  if: alias.get() != 24
+    return: 1
+  if: box.child.get() != 3
+    return: 1
+  print: "PASS: native heterogeneous fields and owned references"
