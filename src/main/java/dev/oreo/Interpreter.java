@@ -1537,7 +1537,7 @@ public class Interpreter {
             "map_keys", "map_values", "map_size",
             "pack", "unpack", "module_scan",
             "component_scan", "component_get", "component_mount",
-            "assert", "extension"
+            "assert", "extension", "native_is", "native_cast"
     ));
 
     private static boolean isBuiltin(String name) { return BUILTINS.contains(name); }
@@ -1662,6 +1662,21 @@ public class Interpreter {
             case "component_get" -> builtinComponentGet(call, env);
             case "component_mount" -> builtinComponentMount(call, env);
             case "unpack" -> builtinUnpack(call, env);
+            case "native_is", "native_cast" -> {
+                requireArgCount(call, 2);
+                Object value = evalExpr(call.args.get(0), env);
+                if (!(value instanceof OwObject obj) || !obj.cls.annotations.contains("Native")
+                        || !(call.args.get(1) instanceof Ast.StringLit target))
+                    throw new RuntimeException(call.name + " requires a native object and literal type name");
+                Ast.ClassDecl targetClass = classes.get(target.value);
+                if ((targetClass == null || !targetClass.annotations.contains("Native"))
+                        && !interfaces.containsKey(target.value))
+                    throw new RuntimeException("Unknown native type " + target.value);
+                boolean matches = classMatchesType(obj.cls, target.value);
+                if (call.name.equals("native_is")) yield matches ? 1 : 0;
+                if (!matches) throw new RuntimeException("Invalid native cast to " + target.value);
+                yield obj;
+            }
             case "assert" -> builtinAssert(call, env);
             case "extension" -> invokeExtension(call, env);
             default -> throw new RuntimeException("Unknown builtin: " + call.name);
