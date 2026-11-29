@@ -1,0 +1,23 @@
+fn branch_local(flag int) -> int:
+  if: flag == 1
+    set value: 10
+  else:
+    set value: 20
+  return: value
+
+fn loop_local(flag int) -> int:
+  if: flag == 1
+    set i: 5
+  set i: 0
+  while: i < 10
+    set i: i+1
+  return: i
+
+main:
+  if: branch_local(1) != 10
+    return: 1
+  if: branch_local(0) != 20
+    return: 1
+  if: loop_local(0) != 10
+    return: 1
+  print: "PASS: native scalar control flow"
