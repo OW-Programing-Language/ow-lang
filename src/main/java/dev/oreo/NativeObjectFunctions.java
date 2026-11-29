@@ -10,6 +10,14 @@ final class NativeObjectFunctions {
 
     static List<Ast.FnDecl> generate(NativeObjectTypes context, NativeObjectShape shape) {
         List<Ast.FnDecl> result = new ArrayList<>();
+        if (shape.contract) {
+            for (Ast.MethodDecl method : shape.methods.values()) {
+                List<String> names = new ArrayList<>(List.of("this")); names.addAll(method.params);
+                List<String> args = new ArrayList<>(List.of("mixed_map")); args.addAll(context.abi(method.paramTypes));
+                result.add(NativeObjectDispatch.generate(context,shape,method,names,args));
+            }
+            return result;
+        }
         Ast.MethodDecl init = shape.methods.get("new");
         List<String> params = init == null ? List.of() : init.params;
         List<String> types = init == null ? List.of() : init.paramTypes;
