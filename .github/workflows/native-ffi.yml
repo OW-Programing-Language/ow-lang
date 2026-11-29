@@ -34,6 +34,11 @@ jobs:
           ./target/floats | tee target/floats.out
           grep -Fx '2.5' target/floats.out
           grep -F 'PASS: native floats' target/floats.out
+      - name: Verify native opaque pointers and callbacks
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/advanced.ow target/advanced.ll
+          clang -fsanitize=address,undefined target/advanced.ll examples/native_ffi/advanced.c -o target/advanced
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/advanced
       - name: Reject unsupported foreign ABI
         run: |
           printf 'extern fn wrong(x array) -> int\nmain:\n  print: 0\n' > target/invalid.ow
