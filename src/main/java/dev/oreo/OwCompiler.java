@@ -39,7 +39,7 @@ public class OwCompiler {
     public String llvmIr(Path inputOw, String moduleName) throws Exception {
         Ast.Program program = ModuleImplementationExpander.expand(Loader.load(inputOw));
         ModuleTypeChecker.check(program);
-        Ast.Program lowered = NativeModuleLlvmLowerer.lower(program);
+        Ast.Program lowered = NativeModuleLlvmLowerer.lower(NativeObjectLowerer.lower(program));
         return new LlvmIrGen().generate(lowered, moduleName);
     }
 
