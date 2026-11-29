@@ -117,6 +117,39 @@ public class LlvmIrGen {
      * Array-returning functions require a final explicit return to avoid a
      * silently synthesized null array on fallthrough.
      */
+    // C receives borrowed, NUL-terminated UTF-8 only during the call.
+    // The OW wrapper owns and releases every incoming managed reference.
+    private String emitExtern(Ast.FnDecl fn) {
+        StringJoiner declared = new StringJoiner(", ");
+        StringJoiner wrapper = new StringJoiner(", ");
+        StringJoiner passed = new StringJoiner(", ");
+        StringBuilder prepare = new StringBuilder(), cleanup = new StringBuilder();
+        for (int i = 0; i < fn.paramTypes.size(); i++) {
+            String arg = "%a" + i;
+            String type = fn.paramTypes.get(i);
+            if ("string".equals(type)) {
+                declared.add("i8*");
+                wrapper.add("%ow.string " + arg);
+                prepare.append("  %bytes").append(i).append(" = extractvalue %ow.string ")
+                       .append(arg).append(", 0\n");
+                passed.add("i8* %bytes" + i);
+                cleanup.append("  call void @__ow_native_string_release(%ow.string ")
+                       .append(arg).append(")\n");
+            } else if ("int".equals(type)) {
+                declared.add("i32");
+                wrapper.add("i32 " + arg);
+                passed.add("i32 " + arg);
+            } else {
+                throw new RuntimeException("Unsupported extern parameter: " + type);
+            }
+        }
+        if (!"int".equals(fn.returnType)) throw new RuntimeException("extern fn requires int result");
+        return "declare i32 @" + fn.name + "(" + declared + ")\n"
+                + "define i32 @__ow_ffi_" + fn.name + "(" + wrapper + ") {\nentry:\n"
+                + prepare + "  %result = call i32 @" + fn.name + "(" + passed + ")\n"
+                + cleanup + "  ret i32 %result\n}\n\n";
+    }
+
     private String emitFunction(Ast.FnDecl fn) {
         body = new StringBuilder();
         entryAllocs = new StringBuilder();
