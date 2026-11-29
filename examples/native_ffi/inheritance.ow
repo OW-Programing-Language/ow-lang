@@ -1,0 +1,22 @@
+@Native
+class Base:
+  field value int: 4
+  fn get() -> int:
+    return: this.value
+  fn calc() -> int:
+    return: this.get()*2
+
+@Native
+class Derived(Base):
+  field extra int: 3
+  fn get() -> int:
+    return: this.value+this.extra
+
+main:
+  set d: new Derived()
+  if: d.calc() != 14
+    return: 1
+  set d.value: 8
+  if: d.get() != 11
+    return: 1
+  print: "PASS: native inherited fields and overrides"
