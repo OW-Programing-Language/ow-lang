@@ -136,7 +136,7 @@ public class LlvmIrGen {
                 passed.add("i8* %bytes" + i);
                 cleanup.append("  call void @__ow_native_string_release(%ow.string ")
                        .append(arg).append(")\n");
-            } else if ("int".equals(type) || "float".equals(type)) {
+            } else if (Set.of("int", "float", "ptr", "callback_int").contains(type)) {
                 String abi = llvmType(type);
                 declared.add(abi);
                 wrapper.add(abi + " " + arg);
@@ -146,8 +146,8 @@ public class LlvmIrGen {
             }
         }
         String result = llvmType(fn.returnType);
-        if (!result.equals("i32") && !result.equals("double"))
-            throw new RuntimeException("extern fn requires int or float result");
+        if (!Set.of("i32", "double", "i8*").contains(result))
+            throw new RuntimeException("extern fn requires int, float or ptr result");
         return "declare " + result + " @" + fn.name + "(" + declared + ")\n"
                 + "define " + result + " @__ow_ffi_" + fn.name + "(" + wrapper + ") {\nentry:\n"
                 + prepare + "  %result = call " + result + " @" + fn.name + "(" + passed + ")\n"
@@ -213,6 +213,8 @@ public class LlvmIrGen {
         } else if (currentReturnType.equals("%ow.intmap*")
                 || currentReturnType.equals("%ow.strmap*")
                 || currentReturnType.equals("%ow.mixedmap*")) {
+            body.append("  ret ").append(currentReturnType).append(" null\n");
+        } else if (currentReturnType.equals("i8*") || currentReturnType.equals("i32 (i32)*")) {
             body.append("  ret ").append(currentReturnType).append(" null\n");
         } else if (currentReturnType.equals("double")) {
             body.append("  ret double 0.000000e+00\n");
@@ -1839,6 +1841,8 @@ public class LlvmIrGen {
             return "i32";
         }
         if (declaredType.equals("float")) return "double";
+        if (declaredType.equals("ptr")) return "i8*";
+        if (declaredType.equals("callback_int")) return "i32 (i32)*";
         if (declaredType.equals("array") || declaredType.equals("list")) {
             return "%ow.array";
         }
