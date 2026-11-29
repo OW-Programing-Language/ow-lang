@@ -60,6 +60,7 @@ final class NativeObjectRewriter {
         }
         if (value instanceof Ast.Var v) return objects.get(v.name);
         if (value instanceof Ast.CallExpr call) {
+            if (call.name.equals("native_cast")) return castTarget(call);
             Ast.FnDecl fn = types.functions.get(call.name);
             if (fn != null) return shapes.get(fn.returnType);
         }
@@ -93,7 +94,22 @@ final class NativeObjectRewriter {
         return result;
     }
 
+    private NativeObjectShape castTarget(Ast.CallExpr c) {
+        if (c.args.size() != 2 || !(c.args.get(1) instanceof Ast.StringLit name))
+            throw error(c.name + " requires a reference and literal native type name");
+        NativeObjectShape target = shapes.get(name.value);
+        if (target == null) throw error("unknown native type " + name.value);
+        return target;
+    }
+
     private Ast.Expr functionCall(Ast.CallExpr c) {
+        if (c.name.equals("native_cast") || c.name.equals("native_is")) {
+            NativeObjectShape target = castTarget(c);
+            NativeObjectShape source = receiver(c.args.get(0));
+            String op = c.name.equals("native_cast") ? "cast" : "is";
+            return new Ast.CallExpr(NativeObjectTypeChecks.symbol(target,op),
+                List.of(typed(c.args.get(0),source.decl.name)));
+        }
         if (c.name.startsWith("__ow_obj_")) throw error("raw native object ABI is forbidden");
         Ast.FnDecl fn = types.functions.get(c.name);
         return new Ast.CallExpr(c.name,fn == null ? scalarArgs(c.args) : typedArgs(c.args,fn.paramTypes),c.span);
@@ -105,8 +121,16 @@ final class NativeObjectRewriter {
         if (e instanceof Ast.MethodCall m) return methodCall(m);
         if (e instanceof Ast.BinOp b)
             return new Ast.BinOp(b.op,scalar(b.left),scalar(b.right),b.span);
-        if (e instanceof Ast.Compare c)
+        if (e instanceof Ast.Compare c) {
+            NativeObjectShape left = objectType(c.left), right = objectType(c.right);
+            if (left != null || right != null) {
+                if (left == null || right == null || !Set.of("==","!=").contains(c.op))
+                    throw error("native reference comparison supports identity equality only");
+                return new Ast.CallExpr("__ow_obj_builtin_"+(c.op.equals("==") ? "same" : "different"),
+                    List.of(typed(c.left,left.decl.name),typed(c.right,right.decl.name)));
+            }
             return new Ast.Compare(c.op,scalar(c.left),scalar(c.right));
+        }
         if (e instanceof Ast.CallExpr c) return functionCall(c);
         if (e instanceof Ast.IndexExpr i)
             return new Ast.IndexExpr(scalar(i.target),scalar(i.index));
