@@ -11,12 +11,9 @@ final class NativeObjectTypes {
         this.shapes = shapes;
         int tag = 1;
         for (NativeObjectShape s : shapes.values()) {
-            s.tag = tag++;
-            Ast.ClassDecl c = all.get(s.decl.name);
-            while (!c.supers.isEmpty()) {
-                String parent = c.supers.get(0);
-                s.ancestors.add(parent);
-                c = all.get(parent);
+            if (!s.contract) {
+                s.tag = tag++;
+                collectAncestors(s,all.get(s.decl.name),all);
             }
             for (Ast.FieldDecl f : s.decl.fields) {
                 validate(f.typeName);
@@ -34,7 +31,14 @@ final class NativeObjectTypes {
                 if (!m.name.equals("new")) validate(m.returnType);
             }
         }
+        for (NativeObjectShape s : shapes.values()) NativeInterfaces.check(s,shapes);
         for (Ast.FnDecl f : declarations) functions.put(f.name,f);
+    }
+
+    private void collectAncestors(NativeObjectShape shape,Ast.ClassDecl c,Map<String,Ast.ClassDecl> all) {
+        for (String parent : c.supers)
+            if (shape.ancestors.add(parent) && all.containsKey(parent))
+                collectAncestors(shape,all.get(parent),all);
     }
 
     void validate(String type) {
