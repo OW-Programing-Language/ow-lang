@@ -70,3 +70,19 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 134
+      - name: Checked casts, identity and private members
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/object_casts.ow target/casts.ll
+          clang -fsanitize=address,undefined target/casts.ll -o target/casts
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/casts
+          if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_private.ow target/invalid.ll; then
+            exit 1
+          fi
+          java -jar target/OwIDE.jar llvm examples/native_ffi/bad_cast.ow target/bad_cast.ll
+          clang target/bad_cast.ll -o target/bad_cast
+          ulimit -c 0
+          set +e
+          ./target/bad_cast
+          code=$?
+          set -e
+          test "$code" -eq 134
