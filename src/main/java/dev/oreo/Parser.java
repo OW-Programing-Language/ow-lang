@@ -152,11 +152,11 @@ public class Parser {
         String name = expect(Type.IDENT).text;
         ParamSpec params = parseTypedParamList();
         String result = parseReturnType();
-        if (!"int".equals(result) && !"float".equals(result))
-            throw err("extern fn requires explicit -> int or float");
+        if (!Set.of("int", "float", "ptr").contains(result == null ? "" : result))
+            throw err("extern fn requires explicit -> int, float or ptr");
         for (String type : params.types) {
-            if (!"int".equals(type) && !"string".equals(type) && !"float".equals(type))
-                throw err("extern fn parameters must be int, float or string");
+            if (!Set.of("int", "string", "float", "ptr", "callback_int").contains(type == null ? "" : type))
+                throw err("extern fn parameters must be int, float, string, ptr or callback_int");
         }
         expect(Type.NEWLINE);
         return new Ast.FnDecl(name, params.names, List.of(),
