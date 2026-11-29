@@ -55,6 +55,33 @@ final class NativeObjectRewriter {
         return null;
     }
 
+    private Ast.Expr typed(Ast.Expr e, String type) {
+        NativeObjectShape expected = shapes.get(type);
+        if (expected == null) return scalar(e);
+        if (!expected.accepts(objectType(e))) throw error("incompatible reference for " + type);
+        if (e instanceof Ast.NewExpr n) {
+            NativeObjectShape actual = shapes.get(n.className);
+            Ast.MethodDecl init = actual.methods.get("new");
+            return new Ast.CallExpr(actual.symbol("new"),typedArgs(n.args,init == null ? List.of() : init.paramTypes));
+        }
+        if (e instanceof Ast.CallExpr call) return functionCall(call);
+        if (e instanceof Ast.MethodCall method) return methodCall(method);
+        return e;
+    }
+
+    private List<Ast.Expr> typedArgs(List<Ast.Expr> args,List<String> signature) {
+        if (args.size() != signature.size()) throw error("incorrect argument count");
+        List<Ast.Expr> result = new ArrayList<>();
+        for (int i=0;i<args.size();i++) result.add(typed(args.get(i),signature.get(i)));
+        return result;
+    }
+
+    private Ast.Expr functionCall(Ast.CallExpr c) {
+        if (c.name.startsWith("__ow_obj_")) throw error("raw native object ABI is forbidden");
+        Ast.FnDecl fn = types.functions.get(c.name);
+        return new Ast.CallExpr(c.name,fn == null ? scalarArgs(c.args) : typedArgs(c.args,fn.paramTypes),c.span);
+    }
+
     Ast.Expr scalar(Ast.Expr e) {
         if (objectType(e) != null) throw error("object references cannot escape as scalar values");
         if (e instanceof Ast.FieldAccess f) {
@@ -76,10 +103,7 @@ final class NativeObjectRewriter {
             return new Ast.BinOp(b.op,scalar(b.left),scalar(b.right),b.span);
         if (e instanceof Ast.Compare c)
             return new Ast.Compare(c.op,scalar(c.left),scalar(c.right));
-        if (e instanceof Ast.CallExpr c) {
-            if (c.name.startsWith("__ow_obj_")) throw error("raw native object ABI is forbidden");
-            return new Ast.CallExpr(c.name,scalarArgs(c.args),c.span);
-        }
+        if (e instanceof Ast.CallExpr c) return functionCall(c);
         if (e instanceof Ast.IndexExpr i)
             return new Ast.IndexExpr(scalar(i.target),scalar(i.index));
         if (e instanceof Ast.ArrayLit a)
