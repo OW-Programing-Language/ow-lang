@@ -24,7 +24,7 @@ final class NativeInheritance {
         for (Ast.MethodDecl m : c.methods) {
             if (!own.add(m.name)) throw new RuntimeException("Duplicate method " + m.name);
             Ast.MethodDecl previous = methods.get(m.name);
-            if (previous != null && !m.name.equals("new") && (!previous.paramTypes.equals(m.paramTypes)
+            if (previous != null && !m.name.equals("new") && (previous.isPrivate != m.isPrivate || !previous.paramTypes.equals(m.paramTypes)
                     || !Objects.equals(previous.returnType,m.returnType)))
                 throw new RuntimeException("Incompatible native override " + m.name);
             methods.put(m.name,m);
