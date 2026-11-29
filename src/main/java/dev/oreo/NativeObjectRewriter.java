@@ -34,9 +34,16 @@ final class NativeObjectRewriter {
         return shape;
     }
 
+    private void access(Ast.Expr target,boolean privateMember,String name) {
+        if (privateMember && (!(target instanceof Ast.Var v) || !v.name.equals("this")))
+            throw error("private member requires this receiver: " + name);
+    }
+
     private Ast.Expr fieldAccess(Ast.FieldAccess f) {
         NativeObjectShape shape = receiver(f.target);
-        String kind = types.fieldKind(shape.fieldDecl(f.field).typeName);
+        Ast.FieldDecl field = shape.fieldDecl(f.field);
+        access(f.target,field.isPrivate,f.field);
+        String kind = types.fieldKind(field.typeName);
         return new Ast.CallExpr("__ow_obj_builtin_get_"+kind,
             List.of(typed(f.target,shape.decl.name),new Ast.StringLit(f.field)));
     }
@@ -118,6 +125,7 @@ final class NativeObjectRewriter {
         Ast.MethodDecl method = shape.methods.get(m.method);
         if (method == null || m.method.equals("new"))
             throw shape.error("unknown callable method " + m.method);
+        access(m.target,method.isPrivate,m.method);
         List<Ast.Expr> args = new ArrayList<>();
         args.add(typed(m.target,shape.decl.name));
         args.addAll(typedArgs(m.args,method.paramTypes));
@@ -157,7 +165,9 @@ final class NativeObjectRewriter {
         if (s instanceof Ast.SetStmt a) return assignment(a,root);
         if (s instanceof Ast.SetFieldStmt f) {
             NativeObjectShape shape = receiver(f.target);
-            String type = shape.fieldDecl(f.field).typeName;
+            Ast.FieldDecl field = shape.fieldDecl(f.field);
+            access(f.target,field.isPrivate,f.field);
+            String type = field.typeName;
             return new Ast.CallStmt(new Ast.CallExpr("__ow_obj_builtin_set_"+types.fieldKind(type),
                 List.of(typed(f.target,shape.decl.name),new Ast.StringLit(f.field),typed(f.value,type))));
         }
