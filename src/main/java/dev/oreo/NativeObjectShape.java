@@ -21,18 +21,18 @@ final class NativeObjectShape {
         if (!decl.annotations.equals(List.of("Native")) || !decl.supers.isEmpty())
             throw error("native classes cannot use inheritance or stereotypes");
         for (Ast.FieldDecl field : decl.fields) {
-            if (field.typeName == null || field.isPrivate || field.injected)
-                throw error("native fields require explicit public types");
+            if (field.typeName == null || field.injected)
+                throw error("native fields require explicit types");
             if (fields.putIfAbsent(field.name, fields.size()+1) != null)
                 throw error("duplicate field " + field.name);
         }
         for (Ast.MethodDecl method : decl.methods) {
-            if (method.isPrivate || !method.annotations.isEmpty() ||
+            if (!method.annotations.isEmpty() ||
                     method.params.contains("this") ||
                     method.paramTypes.stream().anyMatch(Objects::isNull) ||
                     (!method.name.equals("new") && method.returnType == null) ||
                     (method.name.equals("new") && method.returnType != null))
-                throw error("native methods require explicit public signatures; new has no result");
+                throw error("native methods require explicit signatures; new has no result");
             if (methods.putIfAbsent(method.name, method) != null)
                 throw error("duplicate method " + method.name);
         }
