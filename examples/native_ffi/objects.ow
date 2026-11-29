@@ -1,0 +1,34 @@
+@Native
+class Counter:
+  field value int
+  field step int: 2
+
+  fn new(start int):
+    set this.value: start
+
+  fn add(amount int) -> int:
+    set this.value: this.value+amount*this.step
+    return: this.value
+
+  fn get() -> int:
+    return: this.value
+
+main:
+  set a: new Counter(10)
+  set alias: a
+  call: alias.add(5)
+  if: a.get() != 20
+    return: 1
+  set a: new Counter(30)
+  if: alias.get() != 20
+    return: 1
+  set alias.step: 3
+  call: alias.add(2)
+  if: alias.value != 26
+    return: 1
+  if: a.value != 30
+    return: 1
+  set a: alias
+  if: a.get() != 26
+    return: 1
+  print: "PASS: native object fields, methods and ARC aliases"
