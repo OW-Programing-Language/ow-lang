@@ -18,6 +18,17 @@ final class NativeObjectTypes {
                 s.ancestors.add(parent);
                 c = all.get(parent);
             }
+            for (Ast.FieldDecl f : s.decl.fields) {
+                validate(f.typeName);
+                if (f.defaultValue == null) continue;
+                boolean valid = switch (f.typeName) {
+                    case "int" -> f.defaultValue instanceof Ast.IntLit;
+                    case "float" -> f.defaultValue instanceof Ast.FloatLit;
+                    case "string" -> f.defaultValue instanceof Ast.StringLit;
+                    default -> false;
+                };
+                if (!valid) throw s.error("field defaults must be matching scalar literals: " + f.name);
+            }
             for (Ast.MethodDecl m : s.methods.values()) {
                 for (String t : m.paramTypes) validate(t);
                 if (!m.name.equals("new")) validate(m.returnType);
@@ -32,7 +43,11 @@ final class NativeObjectTypes {
     }
 
     String abi(String type) {
-        return shapes.containsKey(type) ? "array" : type;
+        return shapes.containsKey(type) ? "mixed_map" : type;
+    }
+
+    String fieldKind(String type) {
+        return shapes.containsKey(type) ? "ref" : type;
     }
 
     List<String> abi(List<String> types) {
