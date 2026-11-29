@@ -20,9 +20,8 @@ final class NativeObjectShape {
         if (!decl.annotations.equals(List.of("Native")) || !decl.supers.isEmpty())
             throw error("native classes cannot use inheritance or stereotypes");
         for (Ast.FieldDecl field : decl.fields) {
-            if (!"int".equals(field.typeName) || field.isPrivate || field.injected ||
-                (field.defaultValue != null && !(field.defaultValue instanceof Ast.IntLit)))
-                throw error("native fields must be public int with optional literal default");
+            if (field.typeName == null || field.isPrivate || field.injected)
+                throw error("native fields require explicit public types");
             if (fields.putIfAbsent(field.name, fields.size()+1) != null)
                 throw error("duplicate field " + field.name);
         }
@@ -42,6 +41,11 @@ final class NativeObjectShape {
         Integer index = fields.get(name);
         if (index == null) throw error("unknown field " + name);
         return index;
+    }
+
+    Ast.FieldDecl fieldDecl(String name) {
+        field(name);
+        return decl.fields.stream().filter(f -> f.name.equals(name)).findFirst().orElseThrow();
     }
 
     String symbol(String method) {
