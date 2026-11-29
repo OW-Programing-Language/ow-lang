@@ -15,16 +15,12 @@ final class NativeInheritance {
         List<Ast.FieldDecl> fields = new ArrayList<>(parent.fields);
         fields.addAll(c.fields);
         Map<String,Ast.MethodDecl> methods = new LinkedHashMap<>();
-        for (Ast.MethodDecl m : parent.methods) {
-            if (m.name.equals("new"))
-                throw new RuntimeException("Native base classes must use implicit default constructors");
-            methods.put(m.name,m);
-        }
+        for (Ast.MethodDecl m : parent.methods) methods.put(m.name,m);
         Set<String> own = new HashSet<>();
         for (Ast.MethodDecl m : c.methods) {
             if (!own.add(m.name)) throw new RuntimeException("Duplicate method " + m.name);
             Ast.MethodDecl previous = methods.get(m.name);
-            if (previous != null && (!previous.paramTypes.equals(m.paramTypes)
+            if (previous != null && !m.name.equals("new") && (!previous.paramTypes.equals(m.paramTypes)
                     || !Objects.equals(previous.returnType,m.returnType)))
                 throw new RuntimeException("Incompatible native override " + m.name);
             methods.put(m.name,m);
