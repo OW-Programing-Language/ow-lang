@@ -28,9 +28,17 @@ final class NativeObjectRewriter {
         return new RuntimeException("LLVM native object: " + detail);
     }
 
-    private String receiver(Ast.Expr target) {
-        if (target instanceof Ast.Var v && objects.containsKey(v.name)) return v.name;
-        throw error("object receiver must be a known local");
+    private NativeObjectShape receiver(Ast.Expr target) {
+        NativeObjectShape shape = objectType(target);
+        if (shape == null) throw error("object receiver requires a native class reference");
+        return shape;
+    }
+
+    private Ast.Expr fieldAccess(Ast.FieldAccess f) {
+        NativeObjectShape shape = receiver(f.target);
+        String kind = types.fieldKind(shape.fieldDecl(f.field).typeName);
+        return new Ast.CallExpr("__ow_obj_builtin_get_"+kind,
+            List.of(typed(f.target,shape.decl.name),new Ast.StringLit(f.field)));
     }
 
     private List<Ast.Expr> scalarArgs(List<Ast.Expr> args) {
@@ -48,8 +56,9 @@ final class NativeObjectRewriter {
             Ast.FnDecl fn = types.functions.get(call.name);
             if (fn != null) return shapes.get(fn.returnType);
         }
+        if (value instanceof Ast.FieldAccess f) return shapes.get(receiver(f.target).fieldDecl(f.field).typeName);
         if (value instanceof Ast.MethodCall m) {
-            Ast.MethodDecl method = objects.get(receiver(m.target)).methods.get(m.method);
+            Ast.MethodDecl method = receiver(m.target).methods.get(m.method);
             if (method != null) return shapes.get(method.returnType);
         }
         return null;
@@ -66,6 +75,7 @@ final class NativeObjectRewriter {
         }
         if (e instanceof Ast.CallExpr call) return functionCall(call);
         if (e instanceof Ast.MethodCall method) return methodCall(method);
+        if (e instanceof Ast.FieldAccess field) return fieldAccess(field);
         return e;
     }
 
@@ -84,10 +94,7 @@ final class NativeObjectRewriter {
 
     Ast.Expr scalar(Ast.Expr e) {
         if (objectType(e) != null) throw error("object references cannot escape as scalar values");
-        if (e instanceof Ast.FieldAccess f) {
-            String name = receiver(f.target);
-            return new Ast.IndexExpr(new Ast.Var(name),new Ast.IntLit(objects.get(name).field(f.field)));
-        }
+        if (e instanceof Ast.FieldAccess f) return fieldAccess(f);
         if (e instanceof Ast.MethodCall m) return methodCall(m);
         if (e instanceof Ast.BinOp b)
             return new Ast.BinOp(b.op,scalar(b.left),scalar(b.right),b.span);
@@ -107,13 +114,12 @@ final class NativeObjectRewriter {
     }
 
     private Ast.Expr methodCall(Ast.MethodCall m) {
-        String name = receiver(m.target);
-        NativeObjectShape shape = objects.get(name);
+        NativeObjectShape shape = receiver(m.target);
         Ast.MethodDecl method = shape.methods.get(m.method);
         if (method == null || m.method.equals("new"))
             throw shape.error("unknown callable method " + m.method);
         List<Ast.Expr> args = new ArrayList<>();
-        args.add(new Ast.Var(name));
+        args.add(typed(m.target,shape.decl.name));
         args.addAll(typedArgs(m.args,method.paramTypes));
         return new Ast.CallExpr(shape.dispatch(m.method),args);
     }
@@ -137,7 +143,7 @@ final class NativeObjectRewriter {
             throw error("object binding has incompatible declared type");
         Ast.Expr value = typed(s.value,expected.decl.name);
         objects.put(s.name,expected);
-        return new Ast.SetStmt(s.name,"array",value,s.span);
+        return new Ast.SetStmt(s.name,"mixed_map",value,s.span);
     }
 
     List<Ast.Stmt> block(List<Ast.Stmt> source, boolean root) {
@@ -150,8 +156,10 @@ final class NativeObjectRewriter {
     private Ast.Stmt statement(Ast.Stmt s, boolean root) {
         if (s instanceof Ast.SetStmt a) return assignment(a,root);
         if (s instanceof Ast.SetFieldStmt f) {
-            String name = receiver(f.target);
-            return new Ast.SetIndexStmt(name,new Ast.IntLit(objects.get(name).field(f.field)),scalar(f.value));
+            NativeObjectShape shape = receiver(f.target);
+            String type = shape.fieldDecl(f.field).typeName;
+            return new Ast.CallStmt(new Ast.CallExpr("__ow_obj_builtin_set_"+types.fieldKind(type),
+                List.of(typed(f.target,shape.decl.name),new Ast.StringLit(f.field),typed(f.value,type))));
         }
         if (s instanceof Ast.SetIndexStmt i) {
             if (objects.containsKey(i.name)) throw error("raw object indexing is forbidden");
