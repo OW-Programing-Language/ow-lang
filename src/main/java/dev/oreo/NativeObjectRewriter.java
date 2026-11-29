@@ -60,8 +60,10 @@ final class NativeObjectRewriter {
             return new Ast.BinOp(b.op,scalar(b.left),scalar(b.right),b.span);
         if (e instanceof Ast.Compare c)
             return new Ast.Compare(c.op,scalar(c.left),scalar(c.right));
-        if (e instanceof Ast.CallExpr c)
+        if (e instanceof Ast.CallExpr c) {
+            if (c.name.startsWith("__ow_obj_")) throw error("raw native object ABI is forbidden");
             return new Ast.CallExpr(c.name,scalarArgs(c.args),c.span);
+        }
         if (e instanceof Ast.IndexExpr i)
             return new Ast.IndexExpr(scalar(i.target),scalar(i.index));
         if (e instanceof Ast.ArrayLit a)
