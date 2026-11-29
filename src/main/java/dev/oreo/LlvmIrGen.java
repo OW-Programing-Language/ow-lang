@@ -82,7 +82,7 @@ public class LlvmIrGen {
         out.append("%ow.intmap = type { %ow.intmap.entry**, i32, i32, i32, %ow.intmap.entry*, %ow.intmap.entry* }\n");
         out.append("%ow.strmap.entry = type { %ow.string, %ow.string, %ow.strmap.entry*, %ow.strmap.entry*, %ow.strmap.entry* }\n");
         out.append("%ow.strmap = type { %ow.strmap.entry**, i32, i32, i32, %ow.strmap.entry*, %ow.strmap.entry* }\n");
-        out.append("%ow.mixed = type { i32, i32, %ow.string, i8* }\n");
+        out.append("%ow.mixed = type { i32, i32, %ow.string, i8*, double }\n");
         out.append("%ow.mixedmap.entry = type { %ow.string, %ow.mixed, %ow.mixedmap.entry*, %ow.mixedmap.entry*, %ow.mixedmap.entry* }\n");
         out.append("%ow.mixedmap = type { %ow.mixedmap.entry**, i32, i32, i32, %ow.mixedmap.entry*, %ow.mixedmap.entry* }\n");
         out.append("%ow.mixedarray = type { i32, %ow.mixed*, i32* }\n");
@@ -105,6 +105,7 @@ public class LlvmIrGen {
         out.append(NativeStringMapIr.generate());
         out.append(NativeMixedMapIr.generate());
         out.append(NativeNestedMapIr.generate());
+        out.append(NativeObjectIr.generate());
         out.append(NativeMapIterationIr.generate());
         out.append(fnsCode);
         return out.toString();
