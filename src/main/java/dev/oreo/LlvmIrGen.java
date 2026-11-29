@@ -734,6 +734,14 @@ public class LlvmIrGen {
                         .append(" i32 ").append(compared).append(", 0\n");
                 return new Value(result, "i1");
             }
+            if (l.type.equals("i8*") && r.type.equals("i8*")) {
+                if (!c.op.equals("==") && !c.op.equals("!="))
+                    throw new RuntimeException("Native pointers support equality only");
+                String t = newTemp();
+                body.append("  ").append(t).append(" = icmp ").append(c.op.equals("==") ? "eq" : "ne")
+                        .append(" i8* ").append(l.ref).append(", ").append(r.ref).append("\n");
+                return new Value(t, "i1");
+            }
             if (l.type.equals("double") || r.type.equals("double")) {
                 return floatBinary(c.op, l, r, true);
             }
@@ -755,6 +763,19 @@ public class LlvmIrGen {
             return new Value(t, "i1");
         }
         if (e instanceof Ast.CallExpr call) {
+            if (call.name.equals("native_null")) {
+                if (!call.args.isEmpty()) throw new RuntimeException("native_null takes no arguments");
+                return new Value("null", "i8*");
+            }
+            if (call.name.equals("native_callback")) {
+                if (call.args.size() != 1 || !(call.args.get(0) instanceof Ast.StringLit name))
+                    throw new RuntimeException("native_callback requires a literal function name");
+                Ast.FnDecl target = functionSignatures.get(name.value);
+                if (target == null || target.annotations.contains("NativeExtern") ||
+                        !target.paramTypes.equals(List.of("int")) || !"int".equals(target.returnType))
+                    throw new RuntimeException("native_callback requires fn(int) -> int");
+                return new Value("@" + name.value, "i32 (i32)*");
+            }
             if (call.name.startsWith("map_")) {
                 return genIntegerMapBuiltin(call);
             }
