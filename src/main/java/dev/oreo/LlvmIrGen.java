@@ -765,6 +765,7 @@ public class LlvmIrGen {
             return new Value(t, "i1");
         }
         if (e instanceof Ast.CallExpr call) {
+            if (call.name.startsWith("__ow_obj_builtin_")) return genObjectBuiltin(call);
             if (call.name.equals("native_null")) {
                 if (!call.args.isEmpty()) throw new RuntimeException("native_null takes no arguments");
                 return new Value("null", "i8*");
@@ -903,6 +904,52 @@ public class LlvmIrGen {
                 .append(name).append("(").append(value.type).append(" ")
                 .append(value.ref).append(")\n");
         return new Value(t, "%ow.mixed", true);
+    }
+
+    private Value genObjectBuiltin(Ast.CallExpr call) {
+        String op = call.name.substring("__ow_obj_builtin_".length());
+        if (op.equals("alloc")) return createMixedMap();
+        Value object = genExpr(call.args.get(0));
+        if (!object.type.equals("%ow.mixedmap*")) throw new RuntimeException("Invalid object receiver");
+        if (!object.owned) retainManaged(object);
+        Value key = genExpr(call.args.get(1));
+        requireIntegerMapKey(key);
+        if (op.startsWith("get_")) {
+            String type = switch (op) {
+                case "get_int" -> "i32";
+                case "get_string" -> "%ow.string";
+                case "get_ref" -> "%ow.mixedmap*";
+                case "get_float" -> "double";
+                default -> throw new RuntimeException("Unknown object getter");
+            };
+            String t = newTemp();
+            body.append("  ").append(t).append(" = call ").append(type)
+                    .append(" @__ow_native_obj_").append(op).append("(%ow.mixedmap* ")
+                    .append(object.ref).append(", %ow.string ").append(key.ref).append(")\n");
+            if (key.owned) releaseManaged(key);
+            releaseManaged(object);
+            return new Value(t,type,isManaged(type));
+        }
+        Value value = genExpr(call.args.get(2));
+        String expected = switch (op) {
+            case "set_int" -> "i32";
+            case "set_string" -> "%ow.string";
+            case "set_ref" -> "%ow.mixedmap*";
+            case "set_float" -> "double";
+            default -> throw new RuntimeException("Unknown object setter");
+        };
+        if (!value.type.equals(expected)) throw new RuntimeException("Native object field type mismatch");
+        if (expected.equals("double")) {
+            String t = newTemp();
+            body.append("  ").append(t).append(" = call %ow.mixed @__ow_native_obj_wrap_float(double ")
+                    .append(value.ref).append(")\n");
+            value = new Value(t,"%ow.mixed",true);
+        } else value = boxMixed(value);
+        if (!key.owned) retainManaged(key);
+        body.append("  call void @__ow_native_mixedmap_set(%ow.mixedmap* ").append(object.ref)
+                .append(", %ow.string ").append(key.ref).append(", %ow.mixed ").append(value.ref).append(")\n");
+        releaseManaged(object);
+        return new Value("0","i32");
     }
 
     private Value createStringMap() {
