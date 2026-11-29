@@ -9,7 +9,7 @@ final class NativeObjectFunctions {
     }
 
     static List<Ast.FnDecl> generate(NativeObjectTypes context, NativeObjectShape shape) {
-        List<Ast.FnDecl> result = new ArrayList<>();
+        List<Ast.FnDecl> result = new ArrayList<>(NativeObjectTypeChecks.generate(context,shape));
         if (shape.contract) {
             for (Ast.MethodDecl method : shape.methods.values()) {
                 List<String> names = new ArrayList<>(List.of("this")); names.addAll(method.params);
