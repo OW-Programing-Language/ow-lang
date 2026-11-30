@@ -1,0 +1,9 @@
+@Native
+class Node:
+  field next Node
+main:
+  set a: new Node()
+  set b: new Node()
+  set a.next: b
+  set b.next: a
+  print: "UNREACHABLE"

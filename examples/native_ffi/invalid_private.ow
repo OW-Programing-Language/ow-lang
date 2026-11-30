@@ -1,0 +1,6 @@
+@Native
+class Secret:
+  field private value int: 7
+main:
+  set secret: new Secret()
+  print: secret.value

@@ -1,0 +1,10 @@
+@Native
+class Parent:
+  field x int
+@Native
+class Child(Parent):
+  field y int
+main:
+  set base: new Parent()
+  set derived: native_cast(base,"Child")
+  print: derived.y

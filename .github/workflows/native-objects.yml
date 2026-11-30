@@ -33,3 +33,56 @@ jobs:
           if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_object.ow target/invalid.ll; then
             exit 1
           fi
+      - name: Native runtime dispatch and reference ownership
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/polymorphism.ow target/poly.ll
+          clang -g -O0 -fsanitize=address,undefined target/poly.ll -o target/poly
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/poly | tee target/poly.out
+          grep -F 'PASS: native runtime polymorphism' target/poly.out
+      - name: Reject unrelated and narrowing references
+        run: |
+          for test in invalid_subtype invalid_downcast; do
+            if java -jar target/OwIDE.jar llvm "examples/native_ffi/$test.ow" target/invalid.ll; then
+              exit 1
+            fi
+          done
+      - name: Heterogeneous fields and ownership
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/object_fields.ow target/fields.ll
+          clang -g -O0 -fsanitize=address,undefined target/fields.ll -o target/fields
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/fields | tee target/fields.out
+          grep -F 'PASS: native heterogeneous fields' target/fields.out
+      - name: Interface dispatch and invalid contracts
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/interfaces.ow target/interfaces.ll
+          clang -fsanitize=address,undefined target/interfaces.ll -o target/interfaces
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/interfaces
+          if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_interface.ow target/invalid.ll; then
+            exit 1
+          fi
+      - name: Reject strong-reference cycles
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/object_cycle.ow target/cycle.ll
+          clang target/cycle.ll -o target/cycle
+          ulimit -c 0
+          set +e
+          ./target/cycle
+          code=$?
+          set -e
+          test "$code" -eq 134
+      - name: Checked casts, identity and private members
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/object_casts.ow target/casts.ll
+          clang -fsanitize=address,undefined target/casts.ll -o target/casts
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/casts
+          if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_private.ow target/invalid.ll; then
+            exit 1
+          fi
+          java -jar target/OwIDE.jar llvm examples/native_ffi/bad_cast.ow target/bad_cast.ll
+          clang target/bad_cast.ll -o target/bad_cast
+          ulimit -c 0
+          set +e
+          ./target/bad_cast
+          code=$?
+          set -e
+          test "$code" -eq 134

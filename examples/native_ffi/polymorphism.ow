@@ -1,0 +1,43 @@
+@Native
+class Animal:
+  field energy int: 10
+  fn sound() -> int:
+    return: 1
+  fn report() -> int:
+    return: this.sound()+this.energy
+  fn identity() -> Animal:
+    return: this
+
+@Native
+class Dog(Animal):
+  fn sound() -> int:
+    return: 2
+
+@Native
+class Cat(Animal):
+  fn sound() -> int:
+    return: 3
+
+fn make(flag int) -> Animal:
+  if: flag == 1
+    return: new Dog()
+  return: new Cat()
+
+fn speak(a Animal) -> int:
+  return: a.report()
+
+main:
+  set pet Animal: make(1)
+  if: speak(pet) != 12
+    return: 1
+  set alias: pet.identity()
+  set pet: make(0)
+  if: speak(pet) != 13
+    return: 1
+  set alias.energy: 20
+  if: speak(alias) != 22
+    return: 1
+  set pet: alias
+  if: pet.sound() != 2
+    return: 1
+  print: "PASS: native runtime polymorphism and ARC reference returns"

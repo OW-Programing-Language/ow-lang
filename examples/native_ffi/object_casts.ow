@@ -1,0 +1,29 @@
+interface Value:
+  fn get() -> int
+@Native
+class Counter(Value):
+  field private value int: 5
+  fn private twice() -> int:
+    return: this.value*2
+  fn get() -> int:
+    return: this.twice()
+@Native
+class Other(Value):
+  fn get() -> int:
+    return: 0
+
+main:
+  set ref Value: new Counter()
+  if: native_is(ref,"Counter") != 1
+    return: 1
+  if: native_is(ref,"Other") != 0
+    return: 1
+  set concrete: native_cast(ref,"Counter")
+  if: concrete != ref
+    return: 1
+  if: concrete.get() != 10
+    return: 1
+  set other Value: new Counter()
+  if: other == ref
+    return: 1
+  print: "PASS: native type checks, casts, identity and private methods"
