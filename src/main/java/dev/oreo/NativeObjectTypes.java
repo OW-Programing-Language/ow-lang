@@ -17,14 +17,7 @@ final class NativeObjectTypes {
             }
             for (Ast.FieldDecl f : s.decl.fields) {
                 validate(f.typeName);
-                if (f.defaultValue == null) continue;
-                boolean valid = switch (f.typeName) {
-                    case "int" -> f.defaultValue instanceof Ast.IntLit;
-                    case "float" -> f.defaultValue instanceof Ast.FloatLit;
-                    case "string" -> f.defaultValue instanceof Ast.StringLit;
-                    default -> false;
-                };
-                if (!valid) throw s.error("field defaults must be matching scalar literals: " + f.name);
+
             }
             for (Ast.MethodDecl m : s.methods.values()) {
                 for (String t : m.paramTypes) validate(t);
