@@ -86,3 +86,12 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 134
+      - name: Dynamic field initialization and ownership
+        run: |
+          java -jar target/OwIDE.jar llvm examples/native_ffi/dynamic_fields.ow target/dynamic-fields.ll
+          clang -g -O0 -fsanitize=address,undefined target/dynamic-fields.ll -o target/dynamic-fields
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./target/dynamic-fields | tee target/dynamic-fields.out
+          grep -F 'PASS: dynamic native field defaults' target/dynamic-fields.out
+          if java -jar target/OwIDE.jar llvm examples/native_ffi/invalid_dynamic_field.ow target/invalid.ll; then
+            exit 1
+          fi
