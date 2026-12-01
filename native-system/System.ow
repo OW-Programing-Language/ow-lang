@@ -1,3 +1,4 @@
+extern fn ow_sys_fail(message string) -> int
 # Native-only C ABI. Link native-system/ow_system.c with libyaml, libcurl, OpenSSL and SQLite.
 extern fn ow_sys_secure_rand(bound int) -> int
 extern fn ow_sys_yaml_parse(text string) -> ptr
