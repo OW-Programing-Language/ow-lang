@@ -1575,6 +1575,13 @@ public class Interpreter {
                 requireArgCount(call, 1);
                 yield SystemYaml.load(mediaFile(str(call, 0, env)).toPath());
             }
+            case "value_kind" -> {
+                requireArgCount(call, 1);
+                Object v = evalExpr(call.args.get(0), env);
+                yield v instanceof Integer ? "int" : v instanceof String ? "string" :
+                    v instanceof List ? "array" : v instanceof Map ? "map" :
+                    v instanceof Boolean ? "bool" : v instanceof Double ? "float" : "other";
+            }
             case "yaml_parse" -> {
                 requireArgCount(call, 1);
                 yield SystemYaml.parse(str(call, 0, env));
