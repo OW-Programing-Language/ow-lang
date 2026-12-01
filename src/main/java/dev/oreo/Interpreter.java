@@ -155,6 +155,7 @@ public class Interpreter {
     private final List<RuntimeExtension> extensions = loadRuntimeExtensions();
     private final ThreadLocal<OwRecord> currentRequest = new ThreadLocal<>();
     private final java.util.Random random = new java.util.Random();
+    private final java.security.SecureRandom secureRandom = new java.security.SecureRandom();
 
     public Interpreter(PrintStream out) {
         this(out, consoleInput(out));
@@ -1563,6 +1564,21 @@ public class Interpreter {
             case "array" -> builtinArray(call, env);
             case "mod" -> builtinMod(call, env);
             case "rand" -> builtinRand(call, env);
+            case "secure_rand" -> {
+                requireArgCount(call, 1);
+                Object value = evalExpr(call.args.get(0), env);
+                if (!(value instanceof Integer n) || n <= 0)
+                    throw new IllegalArgumentException("secure_rand expects a positive integer");
+                yield secureRandom.nextInt(n);
+            }
+            case "yaml_load" -> {
+                requireArgCount(call, 1);
+                yield SystemYaml.load(mediaFile(str(call, 0, env)).toPath());
+            }
+            case "yaml_parse" -> {
+                requireArgCount(call, 1);
+                yield SystemYaml.parse(str(call, 0, env));
+            }
             case "time_ms" -> { requireArgCount(call, 0); yield (int) (System.currentTimeMillis() % 1000000000L); }
             case "json" -> { requireArgCount(call, 1); yield Json.write(evalExpr(call.args.get(0), env)); }
             case "json_parse" -> { requireArgCount(call, 1); yield Json.parse(formatValue(evalExpr(call.args.get(0), env))); }
