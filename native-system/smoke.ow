@@ -3,41 +3,41 @@ import "System.ow"
 main:
   set random_value: ow_sys_secure_rand(100)
   if: random_value < 0
-    throw: "secure entropy failed"
+    call: ow_sys_fail("secure entropy failed")
   if: random_value >= 100
-    throw: "invalid random bound"
+    call: ow_sys_fail("invalid random bound")
   set doc: ow_sys_yaml_parse("event: Christmas\nrewards:\n  - Gift\n")
   if: doc == native_null()
-    throw: "YAML parse failed"
+    call: ow_sys_fail("YAML parse failed")
   set root: ow_sys_yaml_root(doc)
   set scalar: ow_sys_yaml_get(doc, root, "event")
   set name: system_text(ow_sys_yaml_scalar(doc, scalar))
   call: ow_sys_yaml_close(doc)
   if: name != "Christmas"
-    throw: "YAML value mismatch"
+    call: ow_sys_fail("YAML value mismatch")
   set db: ow_sys_sqlite_open(":memory:")
   if: db == native_null()
-    throw: "SQLite open failed"
+    call: ow_sys_fail("SQLite open failed")
   set stmt: ow_sys_sqlite_prepare(db, "SELECT ?")
   if: stmt == native_null()
-    throw: "SQLite prepare failed"
+    call: ow_sys_fail("SQLite prepare failed")
   set bound: ow_sys_sqlite_bind_text(stmt, 1, "OW native")
   if: bound != 0
-    throw: "SQLite bind failed"
+    call: ow_sys_fail("SQLite bind failed")
   set stepped: ow_sys_sqlite_step(stmt)
   if: stepped != 100
-    throw: "SQLite query failed"
+    call: ow_sys_fail("SQLite query failed")
   set actual: system_text(ow_sys_sqlite_text(stmt, 0))
   call: ow_sys_sqlite_finalize(stmt)
   call: ow_sys_sqlite_close(db)
   if: actual != "OW native"
-    throw: "SQLite value mismatch"
+    call: ow_sys_fail("SQLite value mismatch")
   set net: ow_sys_net_init()
   if: net != 0
-    throw: "Network init failed"
+    call: ow_sys_fail("Network init failed")
   set insecure: ow_sys_http("GET", "http://example.org", "", "")
   if: insecure != native_null()
-    throw: "Insecure HTTP allowed"
+    call: ow_sys_fail("Insecure HTTP allowed")
   set ws: ow_sys_ws_available()
   print: ws
   call: ow_sys_net_cleanup()
