@@ -261,3 +261,5 @@ const char *ow_sys_sqlite_text(void *stmt, int col) {
 int ow_sys_sqlite_int(void *stmt, int col) { return stmt ? sqlite3_column_int(stmt, col) : 0; }
 int ow_sys_sqlite_finalize(void *stmt) { return sqlite3_finalize(stmt); }
 int ow_sys_sqlite_close(void *db) { return sqlite3_close(db); }
+
+int ow_sys_fail(const char *message) { fputs(message, stderr); fputc('\n', stderr); abort(); }
