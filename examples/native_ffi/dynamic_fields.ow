@@ -1,0 +1,25 @@
+fn initial() -> int:
+  return: 20+2
+
+@Native
+class Counter:
+  field value int: initial()
+
+@Native
+class Holder:
+  field child Counter: new Counter()
+  field ratio float: 1.5+2.0
+
+main:
+  set first: new Holder()
+  set second: new Holder()
+  if: first.child == second.child
+    return: 1
+  if: first.child.value != 22
+    return: 1
+  if: first.ratio != 3.5
+    return: 1
+  set first.child.value: 99
+  if: second.child.value != 22
+    return: 1
+  print: "PASS: dynamic native field defaults"

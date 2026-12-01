@@ -1,0 +1,5 @@
+@Native
+class A:
+  field value int: "invalid"
+main:
+  set a: new A()

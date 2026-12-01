@@ -24,6 +24,7 @@ final class NativeObjectFunctions {
         List<Ast.Stmt> body = new ArrayList<>();
         body.add(new Ast.SetStmt("this","mixed_map",new Ast.CallExpr("__ow_obj_builtin_alloc",List.of())));
         body.add(setField("$type","int",new Ast.IntLit(shape.tag)));
+        NativeObjectRewriter defaults = new NativeObjectRewriter(context,List.of(),List.of(),null,false,null);
         for (Ast.FieldDecl field : shape.decl.fields) {
             Ast.Expr initial = field.defaultValue;
             if (initial == null) initial = switch (field.typeName) {
@@ -32,7 +33,7 @@ final class NativeObjectFunctions {
                 case "string" -> new Ast.StringLit("");
                 default -> null;
             };
-            if (initial != null) body.add(setField(field.name,context.fieldKind(field.typeName),initial));
+            if (initial != null) body.add(setField(field.name,context.fieldKind(field.typeName),defaults.typed(initial,field.typeName)));
         }
         if (init != null) {
             NativeObjectRewriter rewriter = new NativeObjectRewriter(context,params,types,shape,true,null);

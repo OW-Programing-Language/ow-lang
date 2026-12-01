@@ -72,7 +72,7 @@ final class NativeObjectRewriter {
         return null;
     }
 
-    private Ast.Expr typed(Ast.Expr e, String type) {
+    Ast.Expr typed(Ast.Expr e, String type) {
         NativeObjectShape expected = shapes.get(type);
         if (expected == null) return scalar(e);
         if (!expected.accepts(objectType(e))) throw error("incompatible reference for " + type);
