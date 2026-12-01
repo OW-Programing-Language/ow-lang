@@ -766,6 +766,16 @@ public class LlvmIrGen {
         }
         if (e instanceof Ast.CallExpr call) {
             if (call.name.startsWith("__ow_obj_builtin_")) return genObjectBuiltin(call);
+            if (call.name.equals("native_string_copy")) {
+                if (call.args.size() != 1) throw new RuntimeException("native_string_copy expects one pointer");
+                Value pointer = genExpr(call.args.get(0));
+                if (!pointer.type.equals("i8*")) throw new RuntimeException("native_string_copy expects ptr");
+                String result = newTemp();
+                body.append("  ").append(result)
+                    .append(" = call %ow.string @__ow_native_string_copy(i8* ")
+                    .append(pointer.ref).append(")\n");
+                return new Value(result, "%ow.string", true);
+            }
             if (call.name.equals("native_null")) {
                 if (!call.args.isEmpty()) throw new RuntimeException("native_null takes no arguments");
                 return new Value("null", "i8*");
@@ -1895,6 +1905,36 @@ public class LlvmIrGen {
 
     private static String nativeStringHelpers() {
         return """
+                define %ow.string @__ow_native_string_copy(i8* %text) {
+                entry:
+                  %valid = icmp ne i8* %text, null
+                  br i1 %valid, label %copy, label %invalid
+                invalid:
+                  call void @abort()
+                  unreachable
+                copy:
+                  %len = call i64 @strlen(i8* %text)
+                  %size = add i64 %len, 1
+                  %data = call i8* @calloc(i64 %size, i64 1)
+                  %refsRaw = call i8* @calloc(i64 1, i64 4)
+                  %dataOk = icmp ne i8* %data, null
+                  %refsOk = icmp ne i8* %refsRaw, null
+                  %ok = and i1 %dataOk, %refsOk
+                  br i1 %ok, label %done, label %failed
+                failed:
+                  call void @free(i8* %data)
+                  call void @free(i8* %refsRaw)
+                  call void @abort()
+                  unreachable
+                done:
+                  %ignored = call i8* @memcpy(i8* %data, i8* %text, i64 %size)
+                  %refs = bitcast i8* %refsRaw to i32*
+                  store i32 1, i32* %refs
+                  %header = insertvalue %ow.string undef, i8* %data, 0
+                  %result = insertvalue %ow.string %header, i32* %refs, 1
+                  ret %ow.string %result
+                }
+
                 define i32 @__ow_native_string_utf16len(i8* %text) {
                 entry:
                   br label %loop
