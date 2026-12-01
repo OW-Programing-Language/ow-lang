@@ -1522,6 +1522,7 @@ public class Interpreter {
 
     private static final Set<String> BUILTINS = new HashSet<>(Arrays.asList(
             "input", "int", "len", "array", "str", "mod", "rand", "time_ms",
+            "secure_rand", "yaml_load", "yaml_parse", "value_kind",
             "json", "json_parse", "param", "query", "body", "body_json", "response",
             "ui_text", "ui_heading", "ui_button", "ui_row", "ui_col",
             "ui_grid", "ui_disc", "ui_image", "ui_input",
