@@ -1,0 +1,25 @@
+name: OW native system
+on:
+  push:
+    paths: ['native-system/**', 'src/**', '.github/workflows/native-system.yml']
+  pull_request:
+    paths: ['native-system/**', 'src/**', '.github/workflows/native-system.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sudo apt-get update && sudo apt-get install -y clang pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev
+      - run: mvn -B -ntp test -Dtest=SystemYamlTest
+      - run: mvn -B -ntp -DskipTests package
+      - run: |
+          java -jar target/OwIDE.jar llvm native-system/smoke.ow /tmp/ow-system.ll
+          clang -Wall -Wextra -fsanitize=address,undefined -g /tmp/ow-system.ll native-system/ow_system.c $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3) -o /tmp/ow-system
+          /tmp/ow-system

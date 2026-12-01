@@ -155,6 +155,7 @@ public class Interpreter {
     private final List<RuntimeExtension> extensions = loadRuntimeExtensions();
     private final ThreadLocal<OwRecord> currentRequest = new ThreadLocal<>();
     private final java.util.Random random = new java.util.Random();
+    private final java.security.SecureRandom secureRandom = new java.security.SecureRandom();
 
     public Interpreter(PrintStream out) {
         this(out, consoleInput(out));
@@ -1521,6 +1522,7 @@ public class Interpreter {
 
     private static final Set<String> BUILTINS = new HashSet<>(Arrays.asList(
             "input", "int", "len", "array", "str", "mod", "rand", "time_ms",
+            "secure_rand", "yaml_load", "yaml_parse", "value_kind",
             "json", "json_parse", "param", "query", "body", "body_json", "response",
             "ui_text", "ui_heading", "ui_button", "ui_row", "ui_col",
             "ui_grid", "ui_disc", "ui_image", "ui_input",
@@ -1563,6 +1565,28 @@ public class Interpreter {
             case "array" -> builtinArray(call, env);
             case "mod" -> builtinMod(call, env);
             case "rand" -> builtinRand(call, env);
+            case "secure_rand" -> {
+                requireArgCount(call, 1);
+                Object value = evalExpr(call.args.get(0), env);
+                if (!(value instanceof Integer n) || n <= 0)
+                    throw new IllegalArgumentException("secure_rand expects a positive integer");
+                yield secureRandom.nextInt(n);
+            }
+            case "yaml_load" -> {
+                requireArgCount(call, 1);
+                yield SystemYaml.load(mediaFile(str(call, 0, env)).toPath());
+            }
+            case "value_kind" -> {
+                requireArgCount(call, 1);
+                Object v = evalExpr(call.args.get(0), env);
+                yield v instanceof Integer ? "int" : v instanceof String ? "string" :
+                    v instanceof List ? "array" : v instanceof Map ? "map" :
+                    v instanceof Boolean ? "bool" : v instanceof Double ? "float" : "other";
+            }
+            case "yaml_parse" -> {
+                requireArgCount(call, 1);
+                yield SystemYaml.parse(str(call, 0, env));
+            }
             case "time_ms" -> { requireArgCount(call, 0); yield (int) (System.currentTimeMillis() % 1000000000L); }
             case "json" -> { requireArgCount(call, 1); yield Json.write(evalExpr(call.args.get(0), env)); }
             case "json_parse" -> { requireArgCount(call, 1); yield Json.parse(formatValue(evalExpr(call.args.get(0), env))); }
