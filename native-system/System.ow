@@ -1,0 +1,39 @@
+# Native-only C ABI. Link native-system/ow_system.c with libyaml, libcurl, OpenSSL and SQLite.
+extern fn ow_sys_secure_rand(bound int) -> int
+extern fn ow_sys_yaml_parse(text string) -> ptr
+extern fn ow_sys_yaml_root(handle ptr) -> int
+extern fn ow_sys_yaml_kind(handle ptr, node int) -> int
+extern fn ow_sys_yaml_get(handle ptr, node int, key string) -> int
+extern fn ow_sys_yaml_at(handle ptr, node int, index int) -> int
+extern fn ow_sys_yaml_scalar(handle ptr, node int) -> ptr
+extern fn ow_sys_yaml_close(handle ptr) -> int
+extern fn ow_sys_net_init() -> int
+extern fn ow_sys_net_cleanup() -> int
+extern fn ow_sys_http(method string, url string, authorization string, body string) -> ptr
+extern fn ow_sys_http_status(handle ptr) -> int
+extern fn ow_sys_http_body(handle ptr) -> ptr
+extern fn ow_sys_http_close(handle ptr) -> int
+extern fn ow_sys_ws_available() -> int
+extern fn ow_sys_ws_open(url string) -> ptr
+extern fn ow_sys_ws_send(handle ptr, text string) -> int
+extern fn ow_sys_ws_poll(handle ptr) -> int
+extern fn ow_sys_ws_data(handle ptr) -> ptr
+extern fn ow_sys_ws_flags(handle ptr) -> int
+extern fn ow_sys_ws_more(handle ptr) -> int
+extern fn ow_sys_ws_close(handle ptr) -> int
+extern fn ow_sys_sqlite_open(path string) -> ptr
+extern fn ow_sys_sqlite_prepare(db ptr, sql string) -> ptr
+extern fn ow_sys_sqlite_bind_text(stmt ptr, index int, value string) -> int
+extern fn ow_sys_sqlite_bind_int(stmt ptr, index int, value int) -> int
+extern fn ow_sys_sqlite_step(stmt ptr) -> int
+extern fn ow_sys_sqlite_text(stmt ptr, col int) -> ptr
+extern fn ow_sys_sqlite_int(stmt ptr, col int) -> int
+extern fn ow_sys_sqlite_finalize(stmt ptr) -> int
+extern fn ow_sys_sqlite_close(db ptr) -> int
+
+# All foreign handles must be closed exactly once by their owner.
+# A borrowed C string must be copied before its owner is closed or changed.
+fn system_text(p ptr) -> string:
+  if: p == native_null()
+    return: ""
+  return: native_string_copy(p)
