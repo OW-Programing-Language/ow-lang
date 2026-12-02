@@ -31,4 +31,10 @@ main:
     return: 1
   if: system_owned_text(ow_sys_read_text("native-extra-smoke.txt")) != "first"
     return: 1
+  set unicode: ow_sys_json_parse("{\"content\":\"Christmas inventory\\n2026-12-01 — Existing gift 🎁\"}")
+  if: unicode == native_null()
+    call: ow_sys_fail("Valid escaped newline and UTF-8 JSON rejected")
+  if: system_json_string(unicode,"content") != "Christmas inventory\n2026-12-01 — Existing gift 🎁"
+    call: ow_sys_fail("Unicode JSON round trip mismatch")
+  call: ow_sys_json_close(unicode)
   print: "OW_NATIVE_EXTRA_PASS"
