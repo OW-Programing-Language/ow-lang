@@ -86,11 +86,30 @@ void *ow_sys_utc_timestamp(void) {
     time_t now=time(NULL);struct tm t;char buf[32];
     return gmtime_r(&now,&t)&&strftime(buf,sizeof(buf),"%Y-%m-%dT%H:%M:%SZ",&t)?strdup(buf):NULL;
 }
+/* Validate source UTF-8 independently. json-c's UTF8 flag can reject valid
+ * multi-byte characters following an escaped newline (e.g. inventory text).
+ * Check continuation bytes, overlong encodings, surrogates and U+10FFFF.
+ * The JSON grammar itself is still checked in strict mode by json-c. */
+static int valid_utf8(const unsigned char *p) {
+    while (*p) {
+        unsigned c=*p++;
+        if(c<0x80)continue;
+        unsigned n, low=0x80, high=0xbf;
+        if(c>=0xc2&&c<=0xdf)n=1;
+        else if(c>=0xe0&&c<=0xef){n=2;if(c==0xe0)low=0xa0;if(c==0xed)high=0x9f;}
+        else if(c>=0xf0&&c<=0xf4){n=3;if(c==0xf0)low=0x90;if(c==0xf4)high=0x8f;}
+        else return 0;
+        if(*p<low||*p>high)return 0;
+        ++p;
+        for(unsigned i=1;i<n;i++,p++)if(*p<0x80||*p>0xbf)return 0;
+    }
+    return 1;
+}
 /* Owned JSON root, borrowed child handles. Strict parser, bounded depth/input. */
 void *ow_sys_json_parse(const char *text) {
-    if(!text || strlen(text)>OW_FILE_LIMIT)return NULL;
+    if(!text || strlen(text)>OW_FILE_LIMIT || !valid_utf8((const unsigned char *)text))return NULL;
     struct json_tokener *t=json_tokener_new_ex(64); if(!t)return NULL;
-    json_tokener_set_flags(t,JSON_TOKENER_STRICT|JSON_TOKENER_VALIDATE_UTF8);
+    json_tokener_set_flags(t,JSON_TOKENER_STRICT);
     struct json_object *v=json_tokener_parse_ex(t,text,(int)strlen(text)+1);
     if(json_tokener_get_error(t)!=json_tokener_success){if(v)json_object_put(v);v=NULL;}
     json_tokener_free(t);return v;
