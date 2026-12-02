@@ -1,0 +1,38 @@
+import "System.ow"
+
+extern fn ow_sys_env(name string) -> ptr
+extern fn ow_sys_read_text(path string) -> ptr
+extern fn ow_sys_free(value ptr) -> int
+extern fn ow_sys_write_new(path string, text string) -> int
+extern fn ow_sys_mkdir(path string) -> int
+extern fn ow_sys_parse_int(text string) -> int
+extern fn ow_sys_format_int(value int) -> ptr
+extern fn ow_sys_monotonic_ms() -> float
+extern fn ow_sys_sleep_ms(ms int) -> int
+extern fn ow_sys_calendar_date(zone string) -> ptr
+extern fn ow_sys_utc_timestamp() -> ptr
+extern fn ow_sys_json_parse(text string) -> ptr
+extern fn ow_sys_json_get(obj ptr, key string) -> ptr
+extern fn ow_sys_json_at(obj ptr, index int) -> ptr
+extern fn ow_sys_json_size(obj ptr) -> int
+extern fn ow_sys_json_int(obj ptr) -> int
+extern fn ow_sys_json_string(obj ptr) -> ptr
+extern fn ow_sys_json_quote(text string) -> ptr
+extern fn ow_sys_json_close(obj ptr) -> int
+
+fn system_owned_text(value ptr) -> string:
+  if: value == native_null()
+    call: ow_sys_fail("Native system text operation failed")
+    return: ""
+  set text: native_string_copy(value)
+  call: ow_sys_free(value)
+  return: text
+
+fn system_json_quote(value string) -> string:
+  return: system_owned_text(ow_sys_json_quote(value))
+
+fn system_json_string(obj ptr, key string) -> string:
+  return: system_text(ow_sys_json_string(ow_sys_json_get(obj,key)))
+
+fn system_json_int(obj ptr, key string) -> int:
+  return: ow_sys_json_int(ow_sys_json_get(obj,key))

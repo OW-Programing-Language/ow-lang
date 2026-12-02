@@ -23,3 +23,7 @@ Opaque pointers have explicit owners. Close each exactly once; borrowed text poi
 The interpreter now independently exposes yaml_load(path), yaml_parse(text), secure_rand(bound) and value_kind(value). These are general language builtins, not application extensions. The native FFI surface is separate for now; automatic cross-backend lowering of YAML values, JSON, clocks, and high-level HTTP/DB abstractions remains work in progress.
 
 The smoke test checks local YAML, randomness, prepared SQLite parameters, managed C-string copying, network initialization and HTTPS-only rejection. It does not claim successful live HTTPS or WebSocket exchange.
+
+## Phase 2 generic native services (POSIX)
+
+Import Extra.ow and additionally link ow_system_extra.c and json-c (Ubuntu: libjson-c-dev). Provides bounded text file reads, exclusive first-run writes, directory creation, environment access, integer formatting/parsing, monotonic clock, IANA-zone local date, UTC timestamp, strict JSON parsing/quoting, and bounded sleep. JSON roots are owned; children borrow root lifetime. Owned text results must be freed with ow_sys_free or system_owned_text. The timezone function temporarily modifies the process TZ, so use only in the single-threaded native execution model. No application-specific logic or JVM runtime is involved. Windows compatibility and full high-level language lowering are not included.
