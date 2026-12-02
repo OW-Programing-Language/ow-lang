@@ -16,10 +16,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: sudo apt-get update && sudo apt-get install -y clang pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev
+      - run: sudo apt-get update && sudo apt-get install -y clang pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev
       - run: mvn -B -ntp test -Dtest=SystemYamlTest
       - run: mvn -B -ntp -DskipTests package
       - run: |
           java -jar target/OwIDE.jar llvm native-system/smoke.ow /tmp/ow-system.ll
           clang -Wall -Wextra -fsanitize=address,undefined -g /tmp/ow-system.ll native-system/ow_system.c $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3) -o /tmp/ow-system
           /tmp/ow-system
+          java -jar target/OwIDE.jar llvm native-system/extra_smoke.ow /tmp/ow-extra.ll
+          clang -Wall -Wextra -fsanitize=address,undefined -g /tmp/ow-extra.ll native-system/ow_system.c native-system/ow_system_extra.c $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c) -o /tmp/ow-extra
+          cd "$(mktemp -d)"
+          /tmp/ow-extra
