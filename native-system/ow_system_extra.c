@@ -105,14 +105,47 @@ static int valid_utf8(const unsigned char *p) {
     }
     return 1;
 }
+/* Some json-c strict builds classify signed UTF-8 bytes as control
+ * characters. Normalize validated non-ASCII string bytes into equivalent
+ * JSON Unicode escapes before strict grammar parsing. Preserve existing
+ * escapes; raw non-ASCII outside strings is invalid JSON. */
+static char *json_ascii(const char *text) {
+    size_t len=strlen(text);
+    char *out=malloc(len*6+1); if(!out)return NULL;
+    const unsigned char *p=(const unsigned char *)text;
+    char *q=out; int quoted=0,escaped=0;
+    while(*p) {
+        unsigned c=*p++;
+        if(c<128) {
+            *q++=(char)c;
+            if(quoted && escaped) escaped=0;
+            else if(quoted && c=='\\') escaped=1;
+            else if(c=='"') quoted=!quoted;
+            continue;
+        }
+        if(!quoted||escaped){free(out);return NULL;}
+        unsigned n,code;
+        if(c<0xe0){n=1;code=c&0x1f;}
+        else if(c<0xf0){n=2;code=c&0xf;}
+        else {n=3;code=c&7;}
+        for(unsigned i=0;i<n;i++)code=(code<<6)|(*p++&0x3f);
+        if(code<=0xffff){snprintf(q,7,"\\u%04x",code);q+=6;}
+        else {
+            code-=0x10000;
+            snprintf(q,13,"\\u%04x\\u%04x",0xd800+(code>>10),0xdc00+(code&0x3ff));q+=12;
+        }
+    }
+    *q=0;return out;
+}
 /* Owned JSON root, borrowed child handles. Strict parser, bounded depth/input. */
 void *ow_sys_json_parse(const char *text) {
     if(!text || strlen(text)>OW_FILE_LIMIT || !valid_utf8((const unsigned char *)text))return NULL;
-    struct json_tokener *t=json_tokener_new_ex(64); if(!t)return NULL;
+    char *normalized=json_ascii(text);if(!normalized)return NULL;
+    struct json_tokener *t=json_tokener_new_ex(64); if(!t){free(normalized);return NULL;}
     json_tokener_set_flags(t,JSON_TOKENER_STRICT);
-    struct json_object *v=json_tokener_parse_ex(t,text,(int)strlen(text)+1);
+    struct json_object *v=json_tokener_parse_ex(t,normalized,(int)strlen(normalized)+1);
     if(json_tokener_get_error(t)!=json_tokener_success){if(v)json_object_put(v);v=NULL;}
-    json_tokener_free(t);return v;
+    json_tokener_free(t);free(normalized);return v;
 }
 void *ow_sys_json_get(void *obj,const char *key) {
     struct json_object *v=NULL;
