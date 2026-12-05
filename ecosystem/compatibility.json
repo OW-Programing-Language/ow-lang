@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "compiler_reference": "c771589f9bb24926d79e20f7e6c709359d984eb1",
+  "projects": [
+    {
+      "repo": "OWUnit",
+      "ref": "fde7cb6208305a4cda3bd623c9f520521f3137bf",
+      "mode": "interpreter"
+    },
+    {
+      "repo": "flOW---OW-Modular-Framework",
+      "ref": "037a31047c86dbe63bc95e1080f9660c680c688d",
+      "mode": "llvm-native"
+    },
+    {
+      "repo": "OWCord",
+      "ref": "1b7657c2d5d5bb098154c7ba72486ad60b880cab",
+      "mode": "llvm-native"
+    },
+    {
+      "repo": "OWChristmas",
+      "ref": "327b56241268c4f0da98728614e97be657afdd74",
+      "mode": "llvm-native"
+    },
+    {
+      "repo": "night",
+      "ref": "05acd4ceeb07a121b54571ae19c06205cca4b073",
+      "mode": "interpreter"
+    },
+    {
+      "repo": "OW-Graphics",
+      "ref": "c4f2a8c17cd6cf66026f5ac1e056d418e4068a3f",
+      "mode": "llvm-native"
+    },
+    {
+      "repo": "OW-Engine",
+      "ref": "7fa39a08e587e1badcb18c13686fe29427ee1211",
+      "mode": "llvm-native"
+    },
+    {
+      "repo": "OW-UI",
+      "ref": "4399c18323e95c70745ca426253f206676994317",
+      "mode": "llvm-native"
+    },
+    {
+      "repo": "OWler-IDE",
+      "ref": "9c308ce0e738bc976da25449db07c7adb37785ac",
+      "mode": "toolchain-integration"
+    }
+  ]
+}

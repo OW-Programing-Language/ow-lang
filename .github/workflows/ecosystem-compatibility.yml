@@ -1,0 +1,108 @@
+name: OW ecosystem compatibility
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'native-system/**'
+      - 'pom.xml'
+      - 'ecosystem/**'
+      - '.github/workflows/ecosystem-compatibility.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'native-system/**'
+      - 'pom.xml'
+      - 'ecosystem/**'
+      - '.github/workflows/ecosystem-compatibility.yml'
+  schedule:
+    - cron: '25 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      compiler:
+        description: Compiler revision to test
+        type: choice
+        options: [candidate, reference]
+        default: candidate
+permissions:
+  contents: read
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      reference: ${{ steps.matrix.outputs.reference }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: matrix
+        run: |
+          bash -n ecosystem/check.sh
+          python3 - <<'PY'
+          import json, os, re
+          with open('ecosystem/compatibility.json') as f:
+              data = json.load(f)
+          assert data['schema'] == 1
+          sha = re.compile(r'[0-9a-f]{40}')
+          assert sha.fullmatch(data['compiler_reference'])
+          projects = data['projects']
+          assert projects and len({p['repo'] for p in projects}) == len(projects)
+          for p in projects:
+              assert re.fullmatch(r'[A-Za-z0-9-]+', p['repo'])
+              assert sha.fullmatch(p['ref'])
+              assert p['mode'] in ('interpreter', 'llvm-native', 'toolchain-integration')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              print('matrix=' + json.dumps({'include': projects}, separators=(',', ':')), file=f)
+              print('reference=' + data['compiler_reference'], file=f)
+          PY
+  compatibility:
+    needs: manifest
+    name: ${{ matrix.repo }} / ${{ matrix.mode }}
+    # Native system HTTP uses CURLOPT_PROTOCOLS_STR (libcurl >= 7.85).
+    runs-on: ${{ (matrix.repo == 'OWCord' || matrix.repo == 'OWChristmas') && 'ubuntu-24.04' || 'ubuntu-22.04' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.manifest.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.repo == 'OWler-IDE' && '21' || '17' }}
+          cache: maven
+      - uses: actions/setup-node@v4
+        if: matrix.repo == 'OWler-IDE'
+        with:
+          node-version: '22'
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev libglfw3-dev libgl1-mesa-dev libgl1-mesa-dri xvfb xauth tzdata
+      - name: Verify native HTTP dependency version
+        if: matrix.repo == 'OWCord' || matrix.repo == 'OWChristmas'
+        run: |
+          pkg-config --modversion libcurl
+          pkg-config --atleast-version=7.85.0 libcurl
+      - name: Select compiler
+        env:
+          MODE: ${{ inputs.compiler || 'candidate' }}
+          REFERENCE: ${{ needs.manifest.outputs.reference }}
+        run: |
+          compiler="$GITHUB_WORKSPACE"
+          if [[ "$MODE" == reference ]]; then
+            compiler="$RUNNER_TEMP/ow-reference"
+            git worktree add --detach "$compiler" "$REFERENCE"
+          fi
+          echo "OW_COMPILER=$compiler" >> "$GITHUB_ENV"
+          echo "Compiler commit: $(git -C "$compiler" rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build compiler under test
+        run: mvn -B -ntp -f "$OW_COMPILER/pom.xml" -DskipTests package
+      - name: Run pinned downstream smoke tests
+        env:
+          PROJECT: ${{ matrix.repo }}
+        run: bash ecosystem/check.sh "$PROJECT" "$OW_COMPILER"
