@@ -172,20 +172,38 @@ int ow_sys_ws_available(void) {
         if (!strcmp(*p, "wss")) return 1;
     return 0;
 }
-void *ow_sys_ws_open(const char *url) {
+/* header: one "Name: value" request header for the upgrade (e.g. an API key), or NULL. */
+static void *ws_open(const char *url, const char *header) {
     if (!url || strncmp(url, "wss://", 6) || !ow_sys_ws_available()) return NULL;
+    struct curl_slist *headers = NULL;
+    if (header) {
+        const char *colon = strchr(header, ':');
+        if (!clean_header(header) || !colon || colon == header) return NULL;
+        for (const char *p = header; p < colon; ++p)
+            if (*p <= ' ' || *p >= 127) return NULL;
+        headers = curl_slist_append(NULL, header);
+        if (!headers) return NULL;
+    }
     struct ws *w = calloc(1, sizeof(*w));
-    if (!w) return NULL;
+    if (!w) { curl_slist_free_all(headers); return NULL; }
     w->curl = curl_easy_init();
     if (!w->curl || !tls(w->curl, "wss") ||
         curl_easy_setopt(w->curl, CURLOPT_URL, url) != CURLE_OK ||
+        (headers && curl_easy_setopt(w->curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK) ||
+        curl_easy_setopt(w->curl, CURLOPT_FOLLOWLOCATION, 0L) != CURLE_OK ||
         curl_easy_setopt(w->curl, CURLOPT_CONNECT_ONLY, 2L) != CURLE_OK ||
         curl_easy_perform(w->curl) != CURLE_OK) {
         if (w->curl) curl_easy_cleanup(w->curl);
+        curl_slist_free_all(headers);
         free(w); return NULL;
     }
+    /* The handshake is done; curl no longer reads the header list. */
+    curl_easy_setopt(w->curl, CURLOPT_HTTPHEADER, NULL);
+    curl_slist_free_all(headers);
     return w;
 }
+void *ow_sys_ws_open(const char *url) { return ws_open(url, NULL); }
+void *ow_sys_ws_open_header(const char *url, const char *header) { return header ? ws_open(url, header) : NULL; }
 int ow_sys_ws_send(void *handle, const char *text) {
     struct ws *w = handle;
     if (!w || !text || strlen(text) > 16384) return -1;
@@ -220,6 +238,7 @@ int ow_sys_ws_close(void *handle) {
 #else
 int ow_sys_ws_available(void) { return 0; }
 void *ow_sys_ws_open(const char *url) { (void)url; return NULL; }
+void *ow_sys_ws_open_header(const char *url, const char *header) { (void)url; (void)header; return NULL; }
 int ow_sys_ws_send(void *h, const char *s) { (void)h; (void)s; return -1; }
 int ow_sys_ws_poll(void *h) { (void)h; return -1; }
 const char *ow_sys_ws_data(void *h) { (void)h; return NULL; }
