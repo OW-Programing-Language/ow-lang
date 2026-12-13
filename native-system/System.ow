@@ -16,6 +16,8 @@ extern fn ow_sys_http_body(handle ptr) -> ptr
 extern fn ow_sys_http_close(handle ptr) -> int
 extern fn ow_sys_ws_available() -> int
 extern fn ow_sys_ws_open(url string) -> ptr
+# Same, sending one "Name: value" header on the upgrade request (CR/LF and empty names are refused).
+extern fn ow_sys_ws_open_header(url string, header string) -> ptr
 extern fn ow_sys_ws_send(handle ptr, text string) -> int
 extern fn ow_sys_ws_poll(handle ptr) -> int
 extern fn ow_sys_ws_data(handle ptr) -> ptr
