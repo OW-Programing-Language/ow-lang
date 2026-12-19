@@ -56,7 +56,7 @@ public final class ModuleImplementationExpander {
         return new Ast.Program(program.imports, program.functions, program.enums,
                 program.interfaces, program.classes, program.models,
                 program.moduleTypes, mods, functors, program.functorTypes,
-                program.moduleAliases, program.mainBody);
+                program.moduleAliases, program.mainBody).withGlobals(program.globals);
     }
 
     private Ast.ModuleDecl expandModule(String name) {

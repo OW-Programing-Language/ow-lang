@@ -39,6 +39,14 @@ public class Ast {
         public final List<FunctorTypeDecl> functorTypes;
         public final List<ModuleAliasDecl> moduleAliases;
         public final List<Stmt> mainBody; // may be null in imported (non-entry) files
+        /** Program-wide variables, in declaration order (imports first). */
+        public List<GlobalDecl> globals = List.of();
+
+        /** Carries declared globals across passes that rebuild the program. */
+        public Program withGlobals(List<GlobalDecl> declared) {
+            this.globals = List.copyOf(declared);
+            return this;
+        }
 
         public Program(List<String> imports,
                        List<FnDecl> functions,
@@ -509,6 +517,22 @@ public class Ast {
         }
     }
 
+    /** global name type: initializer — one slot shared by every function. */
+    public static class GlobalDecl {
+        public final String name, typeName;
+        public final Expr value;
+        public final SourceSpan span;
+        public GlobalDecl(String name, String typeName, Expr value, SourceSpan span) {
+            this.name = name; this.typeName = typeName; this.value = value; this.span = span;
+        }
+    }
+
+    /** Leaves the innermost enclosing loop. */
+    public static class BreakStmt implements Stmt {}
+
+    /** Starts the next iteration of the innermost enclosing loop. */
+    public static class ContinueStmt implements Stmt {}
+
     public static class WhileStmt implements Stmt {
         public final Expr condition;
         public final List<Stmt> body;
@@ -675,6 +699,15 @@ public class Ast {
         }
         public BinOp(String op, Expr left, Expr right, SourceSpan span) {
             this.op = op; this.left = left; this.right = right; this.span = span;
+        }
+    }
+
+    /** Short-circuit "and"/"or", or "not" (right is null). Yields 1 or 0. */
+    public static class Logic implements Expr {
+        public final String op;
+        public final Expr left, right;
+        public Logic(String op, Expr left, Expr right) {
+            this.op = op; this.left = left; this.right = right;
         }
     }
 

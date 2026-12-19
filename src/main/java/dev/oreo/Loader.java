@@ -39,16 +39,17 @@ public final class Loader {
         List<Ast.FunctorDecl> functors = new ArrayList<>();
         List<Ast.FunctorTypeDecl> functorTypes = new ArrayList<>();
         List<Ast.ModuleAliasDecl> moduleAliases = new ArrayList<>();
+        List<Ast.GlobalDecl> globals = new ArrayList<>();
 
         Set<Path> visited = new HashSet<>();
         Deque<Path> active = new ArrayDeque<>();
-        List<Ast.Stmt> mainBody = collect(root, visited, fns, enums, interfaces, classes, models, moduleTypes, modules, functors, functorTypes, moduleAliases, active, true, aliases);
+        List<Ast.Stmt> mainBody = collect(root, visited, fns, enums, interfaces, classes, models, moduleTypes, modules, functors, functorTypes, moduleAliases, globals, active, true, aliases);
 
         if (mainBody == null && !allowMissingMain) {
             throw new RuntimeException("Program is missing a 'main:' block (entry file: " + root + ")");
         }
         return new Ast.Program(List.of(), fns, enums, interfaces, classes, models,
-                               moduleTypes, modules, functors, functorTypes, moduleAliases, mainBody);
+                               moduleTypes, modules, functors, functorTypes, moduleAliases, mainBody).withGlobals(globals);
     }
 
     /** Loads an entry from in-memory source (e.g. an editor buffer), resolving
@@ -64,6 +65,7 @@ public final class Loader {
         List<Ast.FunctorDecl> functors = new ArrayList<>();
         List<Ast.FunctorTypeDecl> functorTypes = new ArrayList<>();
         List<Ast.ModuleAliasDecl> moduleAliases = new ArrayList<>();
+        List<Ast.GlobalDecl> globals = new ArrayList<>();
 
         Map<String, Path> aliases = DependencyManager.forEntry(baseDir);
         Ast.Program entry = new Parser(new Lexer(src,
@@ -84,8 +86,9 @@ public final class Loader {
                 throw new RuntimeException(source + ":" + line + ":" + column +
                         ": Import cycle: " + active + " -> " + target);
             }
-            collect(target, visited, fns, enums, interfaces, classes, models, moduleTypes, modules, functors, functorTypes, moduleAliases, active, false, aliases);
+            collect(target, visited, fns, enums, interfaces, classes, models, moduleTypes, modules, functors, functorTypes, moduleAliases, globals, active, false, aliases);
         }
+        globals.addAll(entry.globals);
         fns.addAll(entry.functions);
         enums.addAll(entry.enums);
         interfaces.addAll(entry.interfaces);
@@ -101,7 +104,7 @@ public final class Loader {
             throw new RuntimeException("Program is missing a 'main:' block");
         }
         return new Ast.Program(List.of(), fns, enums, interfaces, classes, models,
-                               moduleTypes, modules, functors, functorTypes, moduleAliases, entry.mainBody);
+                               moduleTypes, modules, functors, functorTypes, moduleAliases, entry.mainBody).withGlobals(globals);
     }
 
     private static List<Ast.Stmt> collect(Path file, Set<Path> visited,
@@ -112,7 +115,8 @@ public final class Loader {
                                            List<Ast.ModuleDecl> modules,
                                            List<Ast.FunctorDecl> functors,
                                            List<Ast.FunctorTypeDecl> functorTypes,
-                                           List<Ast.ModuleAliasDecl> moduleAliases, Deque<Path> active,
+                                           List<Ast.ModuleAliasDecl> moduleAliases,
+                                           List<Ast.GlobalDecl> globals, Deque<Path> active,
                                            boolean isEntry,
                                            Map<String, Path> aliases) throws IOException {
         Path norm = file.toAbsolutePath().normalize();
@@ -139,9 +143,10 @@ public final class Loader {
                 throw new RuntimeException(norm + ":" + line + ":" + column +
                         ": Import cycle: " + active + " -> " + target);
             }
-            collect(target, visited, fns, enums, interfaces, classes, models, moduleTypes, modules, functors, functorTypes, moduleAliases, active, false, aliases);
+            collect(target, visited, fns, enums, interfaces, classes, models, moduleTypes, modules, functors, functorTypes, moduleAliases, globals, active, false, aliases);
         }
 
+        globals.addAll(prog.globals);
         fns.addAll(prog.functions);
         enums.addAll(prog.enums);
         interfaces.addAll(prog.interfaces);

@@ -574,6 +574,9 @@ public final class ModuleTypeChecker {
         } else if (expr instanceof Ast.Compare op) {
             inferModule(op.left, known, signatures, functors);
             inferModule(op.right, known, signatures, functors);
+        } else if (expr instanceof Ast.Logic op) {
+            inferModule(op.left, known, signatures, functors);
+            inferModule(op.right, known, signatures, functors);
         } else if (expr instanceof Ast.ArrayLit array) {
             for (Ast.Expr item : array.elements) inferModule(item, known, signatures, functors);
         } else if (expr instanceof Ast.MapLit map) {

@@ -131,6 +131,8 @@ final class NativeObjectRewriter {
             }
             return new Ast.Compare(c.op,scalar(c.left),scalar(c.right));
         }
+        if (e instanceof Ast.Logic l)
+            return new Ast.Logic(l.op,scalar(l.left),l.right == null ? null : scalar(l.right));
         if (e instanceof Ast.CallExpr c) return functionCall(c);
         if (e instanceof Ast.IndexExpr i)
             return new Ast.IndexExpr(scalar(i.target),scalar(i.index));
@@ -203,6 +205,13 @@ final class NativeObjectRewriter {
             return new Ast.IfStmt(scalar(i.condition),block(i.thenBody,false),block(i.elseBody,false));
         if (s instanceof Ast.WhileStmt w)
             return new Ast.WhileStmt(scalar(w.condition),block(w.body,false));
+        if (s instanceof Ast.SwitchStmt w) {
+            List<Ast.CaseClause> cases = new ArrayList<>();
+            for (Ast.CaseClause c : w.cases)
+                cases.add(new Ast.CaseClause(scalarArgs(c.values),block(c.body,false)));
+            return new Ast.SwitchStmt(scalar(w.subject),cases,block(w.defaultBody,false));
+        }
+        if (s instanceof Ast.BreakStmt || s instanceof Ast.ContinueStmt) return s;
         if (s instanceof Ast.PrintStmt p) return new Ast.PrintStmt(scalar(p.value));
         if (s instanceof Ast.CallStmt c) {
             NativeObjectShape shape = objectType(c.call);

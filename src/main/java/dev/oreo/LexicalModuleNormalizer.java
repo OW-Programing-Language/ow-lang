@@ -30,7 +30,7 @@ public final class LexicalModuleNormalizer {
                 program.enums, program.interfaces, program.classes,
                 program.models, normalizer.signatures, normalizer.output,
                 program.functors, program.functorTypes, program.moduleAliases,
-                program.mainBody);
+                program.mainBody).withGlobals(program.globals);
     }
 
     private void append(Ast.ModuleDecl mod, String owner,

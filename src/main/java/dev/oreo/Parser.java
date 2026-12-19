@@ -7,6 +7,8 @@ public class Parser {
 
     private final List<Lexer.Token> t;
     private int p = 0;
+    private int loopDepth = 0;
+    private int forSerial = 0;
 
     public Parser(List<Lexer.Token> tokens) { this.t = tokens; }
 
@@ -22,6 +24,7 @@ public class Parser {
         List<Ast.FunctorDecl> functors = new ArrayList<>();
         List<Ast.FunctorTypeDecl> functorTypes = new ArrayList<>();
         List<String> imports = new ArrayList<>();
+        List<Ast.GlobalDecl> globals = new ArrayList<>();
         List<Ast.Stmt> mainBody = null;
 
         consumeNewlines();
@@ -42,6 +45,8 @@ public class Parser {
                 } else {
                     throw err("OW annotation must precede a function or class");
                 }
+            } else if (matchIdent("global")) {
+                globals.add(parseGlobal());
             } else if (matchIdent("extern")) {
                 if (!matchIdent("fn")) throw err("Expected fn after extern");
                 fns.add(parseExternFn());
@@ -75,7 +80,7 @@ public class Parser {
                 if (mainBody != null) throw err("Duplicate 'main' block");
                 mainBody = parseBlockHeaderless();
             } else {
-                throw err("Expected 'import', 'fn', 'enum', 'interface', 'class', 'model', 'module_type', 'module', 'functor' or 'main' at top level, got "
+                throw err("Expected 'import', 'global', 'fn', 'enum', 'interface', 'class', 'model', 'module_type', 'module', 'functor' or 'main' at top level, got "
                         + peek().type + (peek().type == Type.IDENT ? "(" + peek().text + ")" : ""));
             }
             consumeNewlines();
@@ -85,7 +90,17 @@ public class Parser {
         // That check is enforced at run time (Interpreter.run).
         return new Ast.Program(imports, fns, enums, interfaces, classes, models,
                                moduleTypes, modules, functors, functorTypes,
-                               moduleAliases, mainBody);
+                               moduleAliases, mainBody).withGlobals(globals);
+    }
+
+    // global name type: expr
+    private Ast.GlobalDecl parseGlobal() {
+        Lexer.Token name = expect(Type.IDENT);
+        String type = expect(Type.IDENT).text;
+        expect(Type.COLON);
+        Ast.Expr value = parseExpr();
+        expect(Type.NEWLINE);
+        return new Ast.GlobalDecl(name.text, type, value, Ast.SourceSpan.from(name));
     }
 
     private List<String> parseAnnotations() {
@@ -572,6 +587,7 @@ public class Parser {
      * Other statement blocks keep using parseBlockHeaderless().
      */
     private FunctionBody parseFunctionBody(String legacyReturnType) {
+        loopDepth = 0;
         expect(Type.COLON);
         expect(Type.NEWLINE);
         expect(Type.INDENT);
@@ -630,7 +646,8 @@ public class Parser {
         List<Ast.Stmt> body = new ArrayList<>();
         while (!check(Type.DEDENT) && !check(Type.EOF)) {
             if (check(Type.NEWLINE)) { p++; continue; }
-            body.add(parseStmt());
+            if (matchIdent("for")) parseFor(body);
+            else body.add(parseStmt());
         }
         return body;
     }
@@ -666,6 +683,8 @@ public class Parser {
         if (matchIdent("while")) {
             return parseWhile();
         }
+        if (matchIdent("break")) return loopExit("break", new Ast.BreakStmt());
+        if (matchIdent("continue")) return loopExit("continue", new Ast.ContinueStmt());
         if (matchIdent("switch")) {
             return parseSwitch();
         }
@@ -795,12 +814,44 @@ public class Parser {
         return new Ast.IfStmt(cond, thenBody, elseBody);
     }
 
+    private Ast.Stmt loopExit(String keyword, Ast.Stmt statement) {
+        if (loopDepth == 0) throw err("'" + keyword + "' is only allowed inside a loop");
+        expect(Type.NEWLINE);
+        return statement;
+    }
+
+    // for item in array: — expands to an indexed while over one evaluation of
+    // the array, so every backend shares the same semantics. The index moves
+    // before the body runs, which keeps `continue` correct.
+    private void parseFor(List<Ast.Stmt> target) {
+        Lexer.Token item = expect(Type.IDENT);
+        if (!matchIdent("in")) throw err("Expected 'in' after the loop variable");
+        Ast.Expr source = parseExpr();
+        String suffix = "_" + item.line + "_" + (forSerial++);
+        String list = "__for_list" + suffix, index = "__for_index" + suffix;
+        Ast.SourceSpan span = Ast.SourceSpan.from(item);
+        target.add(new Ast.SetStmt(list, null, source, span));
+        target.add(new Ast.SetStmt(index, null, new Ast.IntLit(0), span));
+        List<Ast.Stmt> body = new ArrayList<>();
+        body.add(new Ast.SetStmt(item.text, null,
+                new Ast.IndexExpr(new Ast.Var(list), new Ast.Var(index)), span));
+        body.add(new Ast.SetStmt(index, null,
+                new Ast.BinOp("+", new Ast.Var(index), new Ast.IntLit(1), span), span));
+        loopDepth++;
+        body.addAll(parseBlockHeaderless());
+        loopDepth--;
+        target.add(new Ast.WhileStmt(new Ast.Compare("<", new Ast.Var(index),
+                new Ast.CallExpr("len", List.of(new Ast.Var(list)), span)), body));
+    }
+
     private Ast.WhileStmt parseWhile() {
         expect(Type.COLON);
         Ast.Expr cond = parseExpr();
         expect(Type.NEWLINE);
         expect(Type.INDENT);
+        loopDepth++;
         List<Ast.Stmt> body = parseStmtsUntilDedent();
+        loopDepth--;
         expect(Type.DEDENT);
         return new Ast.WhileStmt(cond, body);
     }
@@ -848,15 +899,43 @@ public class Parser {
         return body;
     }
 
-    // expr        := comparison
+    // expr        := and ("or" and)*
+    // and         := not ("and" not)*
+    // not         := "not" not | comparison
     // comparison  := add ((== | != | < | > | <= | >=) add)*
     // add         := mul (( + | - ) mul)*
-    // mul         := postfix (( * | / ) postfix)*
+    // mul         := unary (( * | / ) unary)*
+    // unary       := "-" unary | postfix
     // postfix     := primary ( "[" expr "]" | "." ident ["(" args ")"] )*
     // primary     := INT | STRING | array | "(" expr ")" | "new" ident "(" args ")"
     //               | IDENT [ "(" args ")" ]
 
     private Ast.Expr parseExpr() {
+        Ast.Expr left = parseAnd();
+        while (matchIdent("or")) left = new Ast.Logic("or", left, parseAnd());
+        return left;
+    }
+
+    private Ast.Expr parseAnd() {
+        Ast.Expr left = parseNot();
+        while (matchIdent("and")) left = new Ast.Logic("and", left, parseNot());
+        return left;
+    }
+
+    private Ast.Expr parseNot() {
+        // `not` stays usable as an ordinary name unless an operand follows it.
+        if (check(Type.IDENT) && peek().text.equals("not")) {
+            Type next = t.get(p + 1).type;
+            if (next == Type.IDENT || next == Type.INT || next == Type.FLOAT
+                    || next == Type.STRING || next == Type.LPAREN) {
+                p++;
+                return new Ast.Logic("not", parseNot(), null);
+            }
+        }
+        return parseComparison();
+    }
+
+    private Ast.Expr parseComparison() {
         Ast.Expr left = parseAdd();
         while (checkAny(Type.EQ_EQ, Type.NEQ, Type.LT, Type.GT, Type.LE, Type.GE)) {
             String op = peek().text;
@@ -878,12 +957,21 @@ public class Parser {
         return left;
     }
 
+    private Ast.Expr parseUnary() {
+        if (!check(Type.MINUS)) return parsePostfix();
+        Lexer.Token op = expect(Type.MINUS);
+        Ast.Expr value = parseUnary();
+        if (value instanceof Ast.IntLit i) return new Ast.IntLit(-i.value);
+        if (value instanceof Ast.FloatLit f) return new Ast.FloatLit(-f.value);
+        return new Ast.BinOp("-", new Ast.IntLit(0), value, Ast.SourceSpan.from(op));
+    }
+
     private Ast.Expr parseMul() {
-        Ast.Expr left = parsePostfix();
+        Ast.Expr left = parseUnary();
         while (check(Type.STAR) || check(Type.SLASH)) {
             Lexer.Token op = peek();
             p++;
-            Ast.Expr right = parsePostfix();
+            Ast.Expr right = parseUnary();
             left = new Ast.BinOp(op.text, left, right, Ast.SourceSpan.from(op));
         }
         return left;

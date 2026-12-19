@@ -31,6 +31,6 @@ final class NativeObjectLowerer {
         NativeObjectRewriter main = new NativeObjectRewriter(types,List.of(),List.of(),null,false,"int");
         return new Ast.Program(program.imports,functions,program.enums,program.interfaces,
                 remaining,program.models,program.moduleTypes,program.modules,program.functors,
-                program.functorTypes,program.moduleAliases,main.block(program.mainBody,true));
+                program.functorTypes,program.moduleAliases,main.block(program.mainBody,true)).withGlobals(program.globals);
     }
 }
