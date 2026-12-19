@@ -31,6 +31,22 @@ public class LlvmIrGen {
     private String currentReturnType;
     private Map<String, String> locals;
     private Map<String, String> localTypes;
+    /** Program-wide variables: name to LLVM type. */
+    private final Map<String, String> globalTypes = new LinkedHashMap<>();
+    private final Deque<String[]> loops = new ArrayDeque<>(); // {break, continue} labels
+    private String currentFunction = "main";
+    private Ast.SourceSpan lastSpan;
+
+    /** Adds the function and nearest source position to a backend error once. */
+    private static final class Located extends RuntimeException {
+        Located(String message, Throwable cause) { super(message, cause); }
+    }
+
+    private RuntimeException locate(RuntimeException cause) {
+        if (cause instanceof Located) return cause;
+        String place = lastSpan != null && lastSpan.line > 0 ? ", near " + lastSpan.location() : "";
+        return new Located(cause.getMessage() + " (in " + currentFunction + place + ")", cause);
+    }
 
     public String generate(Ast.Program program, String moduleName) {
         globals.setLength(0);
@@ -39,7 +55,7 @@ public class LlvmIrGen {
         functionSignatures.clear();
         for (Ast.FnDecl fn : program.functions) {
             if (fn.name.startsWith("__ow_ffi_") || (fn.annotations.contains("NativeExtern") &&
-                    Set.of("main", "printf", "strcmp", "strlen", "memcpy", "calloc", "free", "abort").contains(fn.name))) {
+                    Set.of("main", "printf", "snprintf", "strcmp", "strlen", "memcpy", "calloc", "free", "abort").contains(fn.name))) {
                 throw new RuntimeException("LLVM backend: reserved foreign symbol: " + fn.name);
             }
             if (fn.name.startsWith("__ow_native_array_") || fn.name.startsWith("__ow_native_string_")
@@ -57,18 +73,28 @@ public class LlvmIrGen {
             }
             functionSignatures.put(fn.name, fn);
         }
+        globalTypes.clear();
+        StringBuilder sharedSlots = new StringBuilder();
+        for (Ast.GlobalDecl global : program.globals) {
+            String type = llvmType(global.typeName);
+            if (globalTypes.putIfAbsent(global.name, type) != null)
+                throw new RuntimeException("Duplicate global: " + global.name);
+            sharedSlots.append("@__ow_global_").append(global.name).append(" = internal global ")
+                    .append(type).append(' ').append(zeroValue(type)).append('\n');
+        }
 
         StringBuilder fnsCode = new StringBuilder();
         for (Ast.FnDecl fn : program.functions) {
             fnsCode.append(fn.annotations.contains("NativeExtern") ? emitExtern(fn) : emitFunction(fn));
         }
-        fnsCode.append(emitMain(program.mainBody));
+        fnsCode.append(emitMain(program.globals, program.mainBody));
 
         StringBuilder out = new StringBuilder();
         out.append("; ModuleID = '").append(moduleName).append("'\n");
         out.append("declare i32 @printf(i8*, ...)\n");
         out.append("declare i32 @strcmp(i8*, i8*)\n");
         out.append("declare i64 @strlen(i8*)\n");
+        out.append("declare i32 @snprintf(i8*, i64, i8*, ...)\n");
         out.append("declare i8* @memcpy(i8*, i8*, i64)\n");
         // A native integer array has length, shared backing storage and
         // reference-count pointer. The interpreter remains the full reference
@@ -90,6 +116,9 @@ public class LlvmIrGen {
         out.append("declare void @free(i8*)\n");
         out.append("declare void @abort() noreturn\n");
         out.append("@.fmt_float = private constant [7 x i8] c\"%.15g\\0A\\00\"\n");
+        out.append("@.text_float = private constant [6 x i8] c\"%.15g\\00\"\n");
+        out.append("@.text_int = private constant [3 x i8] c\"%d\\00\"\n");
+        out.append(sharedSlots);
         out.append("@.fmt_int = private constant [4 x i8] c\"%d\\0A\\00\"\n");
         out.append("@.fmt_str = private constant [4 x i8] c\"%s\\0A\\00\"\n");
         out.append("@.bool_true = private constant [5 x i8] c\"true\\00\"\n");
@@ -99,6 +128,7 @@ public class LlvmIrGen {
         out.append(nativeArrayHelpers());
         out.append(nativeStringHelpers());
         out.append(nativeOwnedStringHelpers());
+        out.append(nativeNumberTextHelpers());
         out.append(nativeStringArrayHelpers());
         out.append(NativeHashMapIr.hashHelper());
         out.append(nativeIntegerMapHelpers());
@@ -156,6 +186,17 @@ public class LlvmIrGen {
     }
 
     private String emitFunction(Ast.FnDecl fn) {
+        currentFunction = fn.name;
+        lastSpan = null;
+        try {
+            return emitFunctionBody(fn);
+        } catch (RuntimeException ex) {
+            throw locate(ex);
+        }
+    }
+
+    private String emitFunctionBody(Ast.FnDecl fn) {
+        loops.clear();
         body = new StringBuilder();
         entryAllocs = new StringBuilder();
         tempId = 0;
@@ -226,7 +267,18 @@ public class LlvmIrGen {
         return header.toString() + entryAllocs + body;
     }
 
-    private String emitMain(List<Ast.Stmt> mainBody) {
+    private String emitMain(List<Ast.GlobalDecl> globals, List<Ast.Stmt> mainBody) {
+        currentFunction = "main";
+        lastSpan = null;
+        try {
+            return emitMainBody(globals, mainBody);
+        } catch (RuntimeException ex) {
+            throw locate(ex);
+        }
+    }
+
+    private String emitMainBody(List<Ast.GlobalDecl> globals, List<Ast.Stmt> mainBody) {
+        loops.clear();
         body = new StringBuilder();
         entryAllocs = new StringBuilder();
         currentReturnType = "i32";
@@ -238,6 +290,8 @@ public class LlvmIrGen {
         StringBuilder header = new StringBuilder();
         header.append("define i32 @main() {\nentry:\n");
 
+        for (Ast.GlobalDecl global : globals)
+            genStmt(new Ast.SetStmt(global.name, global.typeName, global.value, global.span));
         for (Ast.Stmt s : mainBody) genStmt(s);
         releaseAllManagedLocals();
         body.append("  ret i32 0\n");
@@ -247,8 +301,13 @@ public class LlvmIrGen {
 
     private void genStmt(Ast.Stmt st) {
         if (st instanceof Ast.SetStmt s) {
+            lastSpan = s.span;
             Value v = genExpr(s.value);
-            String existing = locals.get(s.name);
+            boolean shared = !locals.containsKey(s.name) && globalTypes.containsKey(s.name);
+            String existing = shared ? "@__ow_global_" + s.name : locals.get(s.name);
+            if (existing != null) v = coerce(v, shared ? globalTypes.get(s.name) : localTypes.get(s.name));
+            // Comparisons are numbers in OW: a variable holding one stays an int.
+            else v = coerce(v, v.type.equals("i1") ? "i32" : v.type);
             if (existing == null) {
                 String ptr = "%" + s.name;
                 locals.put(s.name, ptr);
@@ -265,9 +324,13 @@ public class LlvmIrGen {
                     // Scalar storage must dominate every branch and loop use.
                     entryAllocs.append("  ").append(ptr).append(" = alloca ")
                             .append(v.type).append("\n");
+                    // A variable set only on an untaken branch reads as zero, never garbage.
+                    entryAllocs.append("  store ").append(v.type).append(' ')
+                            .append(zeroValue(v.type)).append(", ").append(v.type)
+                            .append("* ").append(ptr).append("\n");
                 }
             } else {
-                String knownType = localTypes.get(s.name);
+                String knownType = shared ? globalTypes.get(s.name) : localTypes.get(s.name);
                 if (!knownType.equals(v.type)) {
                     throw new RuntimeException("Variable '" + s.name + "' was " + knownType
                             + " but assigned " + v.type);
@@ -277,9 +340,9 @@ public class LlvmIrGen {
                 // Retain BEFORE release: self-assignment and shared aliases
                 // must never observe a prematurely freed reference.
                 if (!v.owned) retainManaged(v);
-                releaseManagedFromSlot(locals.get(s.name), v.type);
+                releaseManagedFromSlot(shared ? existing : locals.get(s.name), v.type);
             }
-            String ptr = locals.get(s.name);
+            String ptr = shared ? existing : locals.get(s.name);
             body.append("  store ").append(v.type).append(" ").append(v.ref)
                     .append(", ").append(v.type).append("* ").append(ptr).append("\n");
             return;
@@ -300,8 +363,8 @@ public class LlvmIrGen {
             }
             if (array.type.equals("%ow.intmap*") || array.type.equals("%ow.strmap*")) {
                 requireIntegerMapKey(index);
-                Value value = genExpr(set.value);
                 String expected = array.type.equals("%ow.intmap*") ? "i32" : "%ow.string";
+                Value value = coerce(genExpr(set.value), expected);
                 if (!value.type.equals(expected)) {
                     throw new RuntimeException("LLVM backend: native dictionary requires "
                             + (expected.equals("i32") ? "integer" : "string") + " values");
@@ -319,7 +382,8 @@ public class LlvmIrGen {
                 return;
             }
             String elementPtr = checkedArrayElement(array, index);
-            Value value = genExpr(set.value);
+            Value value = coerce(genExpr(set.value),
+                    array.type.equals("%ow.strarray") ? "%ow.string" : "i32");
             if (array.type.equals("%ow.strarray")) {
                 if (!value.type.equals("%ow.string")) {
                     throw new RuntimeException("LLVM backend: string arrays require string elements");
@@ -422,14 +486,28 @@ public class LlvmIrGen {
                     .append(", label %").append(bodyL)
                     .append(", label %").append(endL).append("\n");
             body.append(bodyL).append(":\n");
+            loops.push(new String[]{endL, condL});
             for (Ast.Stmt s : w.body) genStmt(s);
+            loops.pop();
             body.append("  br label %").append(condL).append("\n");
             body.append(endL).append(":\n");
             return;
         }
 
+        if (st instanceof Ast.BreakStmt || st instanceof Ast.ContinueStmt) {
+            if (loops.isEmpty()) throw new RuntimeException("LLVM backend: loop exit outside a loop");
+            body.append("  br label %").append(loops.peek()[st instanceof Ast.BreakStmt ? 0 : 1]).append("\n");
+            body.append("after.exit.").append(labelId++).append(":\n");
+            return;
+        }
+
+        if (st instanceof Ast.SwitchStmt sw) {
+            genSwitch(sw);
+            return;
+        }
+
         if (st instanceof Ast.ReturnStmt r) {
-            Value v = genExpr(r.value);
+            Value v = coerce(genExpr(r.value), currentReturnType);
             if (!v.type.equals(currentReturnType)) {
                 throw new RuntimeException("LLVM backend: expected return type "
                         + currentReturnType + " but got " + v.type);
@@ -454,6 +532,104 @@ public class LlvmIrGen {
         }
 
         throw new RuntimeException("Unknown stmt: " + st.getClass());
+    }
+
+    /** Subject is evaluated once; the first equal case value wins, no fallthrough. */
+    private void genSwitch(Ast.SwitchStmt sw) {
+        Value subject = coerce(genExpr(sw.subject), "i32");
+        if (!subject.type.equals("i32") && !subject.type.equals("%ow.string"))
+            throw new RuntimeException("LLVM backend: switch requires an integer or string subject");
+        int id = labelId++;
+        String end = "switch.end." + id;
+        // An owned subject lives in a local slot so every exit path releases it.
+        String slot = "__switch_" + id;
+        String ptr = "%" + slot;
+        locals.put(slot, ptr);
+        localTypes.put(slot, subject.type);
+        entryAllocs.append("  ").append(ptr).append(" = alloca ").append(subject.type).append("\n  store ")
+                .append(subject.type).append(' ').append(zeroValue(subject.type)).append(", ")
+                .append(subject.type).append("* ").append(ptr).append("\n");
+        if (isManaged(subject.type)) {
+            if (!subject.owned) retainManaged(subject);
+            releaseManagedFromSlot(ptr, subject.type);
+        }
+        body.append("  store ").append(subject.type).append(' ').append(subject.ref).append(", ")
+                .append(subject.type).append("* ").append(ptr).append("\n");
+        for (int c = 0; c < sw.cases.size(); c++) {
+            Ast.CaseClause clause = sw.cases.get(c);
+            String hit = "switch.case." + id + "." + c, next = "switch.next." + id + "." + c;
+            for (int v = 0; v < clause.values.size(); v++) {
+                Value equal = genExpr(new Ast.Compare("==", new Ast.Var(slot), clause.values.get(v)));
+                String miss = v + 1 == clause.values.size() ? next : "switch.or." + id + "." + c + "." + v;
+                body.append("  br i1 ").append(equal.ref).append(", label %").append(hit)
+                        .append(", label %").append(miss).append("\n").append(miss).append(":\n");
+            }
+            // The case body is placed out of line; the test chain continues at `next`.
+            StringBuilder chain = body;
+            body = new StringBuilder();
+            body.append(hit).append(":\n");
+            for (Ast.Stmt s : clause.body) genStmt(s);
+            body.append("  br label %").append(end).append("\n");
+            StringBuilder caseBody = body;
+            body = chain;
+            int at = body.lastIndexOf(next + ":\n");
+            body.insert(at, caseBody);
+        }
+        if (sw.defaultBody != null) for (Ast.Stmt s : sw.defaultBody) genStmt(s);
+        body.append("  br label %").append(end).append("\n").append(end).append(":\n");
+    }
+
+    /** Implicit conversions shared by assignments, arguments, returns and
+     * container writes: truth values and ints interchange, ints widen to floats. */
+    private Value coerce(Value v, String wanted) {
+        if (v.type.equals(wanted)) return v;
+        if (v.type.equals("i1") && (wanted.equals("i32") || wanted.equals("double"))) {
+            String t = newTemp();
+            body.append("  ").append(t).append(" = zext i1 ").append(v.ref).append(" to i32\n");
+            return coerce(new Value(t, "i32"), wanted);
+        }
+        if (v.type.equals("i32") && wanted.equals("double")) return toFloat(v);
+        return v;
+    }
+
+    private static String zeroValue(String type) {
+        if (type.equals("i32") || type.equals("i1")) return "0";
+        if (type.equals("double")) return "0.000000e+00";
+        return type.endsWith("*") ? "null" : "zeroinitializer";
+    }
+
+    /** str(x) and the implicit conversion in `text + number`. */
+    private Value toText(Value v) {
+        v = coerce(v, v.type.equals("i1") ? "i32" : v.type);
+        if (v.type.equals("%ow.string")) return v;
+        if (!v.type.equals("i32") && !v.type.equals("double"))
+            throw new RuntimeException("LLVM backend: cannot convert " + v.type + " to a string");
+        String t = newTemp();
+        body.append("  ").append(t).append(" = call %ow.string @__ow_native_string_from_")
+                .append(v.type.equals("i32") ? "int(i32 " : "float(double ").append(v.ref).append(")\n");
+        return new Value(t, "%ow.string", true);
+    }
+
+    private Value genLogic(Ast.Logic logic) {
+        Value left = genCond(logic.left);
+        if (logic.op.equals("not")) {
+            String t = newTemp();
+            body.append("  ").append(t).append(" = xor i1 ").append(left.ref).append(", true\n");
+            return new Value(t, "i1");
+        }
+        boolean and = logic.op.equals("and");
+        int id = labelId++;
+        String slot = newTemp(), rest = "logic.right." + id, end = "logic.end." + id;
+        entryAllocs.append("  ").append(slot).append(" = alloca i1\n");
+        body.append("  store i1 ").append(left.ref).append(", i1* ").append(slot).append("\n")
+                .append("  br i1 ").append(left.ref).append(", label %").append(and ? rest : end)
+                .append(", label %").append(and ? end : rest).append("\n").append(rest).append(":\n");
+        Value right = genCond(logic.right);
+        body.append("  store i1 ").append(right.ref).append(", i1* ").append(slot).append("\n")
+                .append("  br label %").append(end).append("\n").append(end).append(":\n");
+        String t = newTemp();
+        body.append("  ").append(t).append(" = load i1, i1* ").append(slot).append("\n");
+        return new Value(t, "i1");
     }
 
     private Value toFloat(Value v) {
@@ -570,6 +746,7 @@ public class LlvmIrGen {
             boolean sawNested = false;
             for (Ast.Expr expression : map.values) {
                 Value value = genExpr(expression);
+                if (value.type.equals("i1")) value = coerce(value, "i32");
                 if (!value.type.equals("i32") && !value.type.equals("%ow.string")
                         && !value.type.equals("%ow.intmap*")
                         && !value.type.equals("%ow.strmap*")
@@ -605,8 +782,12 @@ public class LlvmIrGen {
         }
         if (e instanceof Ast.Var v) {
             String ptr = locals.get(v.name);
-            if (ptr == null) throw new RuntimeException("Undefined variable: " + v.name);
             String type = localTypes.get(v.name);
+            if (ptr == null && globalTypes.containsKey(v.name)) {
+                ptr = "@__ow_global_" + v.name;
+                type = globalTypes.get(v.name);
+            }
+            if (ptr == null) throw new RuntimeException("Undefined variable: " + v.name);
             String t = newTemp();
             body.append("  ").append(t).append(" = load ").append(type)
                     .append(", ").append(type).append("* ").append(ptr).append("\n");
@@ -681,9 +862,17 @@ public class LlvmIrGen {
             if (target.owned) releaseArray(target);
             return new Value(result, "i32");
         }
+        if (e instanceof Ast.Logic logic) return genLogic(logic);
         if (e instanceof Ast.BinOp b) {
+            if (b.span != null && b.span.line > 0) lastSpan = b.span;
             Value l = genExpr(b.left);
+            l = coerce(l, l.type.equals("i1") ? "i32" : l.type);
             Value r = genExpr(b.right);
+            r = coerce(r, r.type.equals("i1") ? "i32" : r.type);
+            if (b.op.equals("+") && (l.type.equals("%ow.string") ^ r.type.equals("%ow.string"))) {
+                l = toText(l);
+                r = toText(r);
+            }
             if (l.type.equals("%ow.string") && r.type.equals("%ow.string")
                     && b.op.equals("+")) {
                 String concatenated = newTemp();
@@ -714,7 +903,9 @@ public class LlvmIrGen {
         }
         if (e instanceof Ast.Compare c) {
             Value l = genExpr(c.left);
+            l = coerce(l, l.type.equals("i1") ? "i32" : l.type);
             Value r = genExpr(c.right);
+            r = coerce(r, r.type.equals("i1") ? "i32" : r.type);
             if (l.type.equals("%ow.string") && r.type.equals("%ow.string")) {
                 // Compare UTF-8 contents, not pointer identity. Dynamic
                 // temporaries are released only after strcmp has consumed them.
@@ -765,6 +956,34 @@ public class LlvmIrGen {
             return new Value(t, "i1");
         }
         if (e instanceof Ast.CallExpr call) {
+            if (call.span != null && call.span.line > 0) lastSpan = call.span;
+            if (!functionSignatures.containsKey(call.name)) {
+                if (call.name.equals("str")) {
+                    if (call.args.size() != 1) throw new RuntimeException("LLVM backend: str expects one argument");
+                    return toText(genExpr(call.args.get(0)));
+                }
+                if (call.name.equals("mod")) {
+                    if (call.args.size() != 2) throw new RuntimeException("LLVM backend: mod expects two integers");
+                    Value a = coerce(genExpr(call.args.get(0)), "i32"), b = coerce(genExpr(call.args.get(1)), "i32");
+                    if (!a.type.equals("i32") || !b.type.equals("i32"))
+                        throw new RuntimeException("LLVM backend: mod expects two integers");
+                    String t = newTemp();
+                    body.append("  ").append(t).append(" = srem i32 ").append(a.ref).append(", ").append(b.ref).append("\n");
+                    return new Value(t, "i32");
+                }
+                if (call.name.equals("int") && call.args.size() == 1) {
+                    Value v = genExpr(call.args.get(0));
+                    if (v.type.equals("i32") || v.type.equals("i1")) return coerce(v, "i32");
+                    if (v.type.equals("double")) {
+                        // Saturating, so an out-of-range float is never undefined behaviour.
+                        String t = newTemp();
+                        body.append("  ").append(t).append(" = call i32 @llvm.fptosi.sat.i32.f64(double ")
+                                .append(v.ref).append(")\n");
+                        return new Value(t, "i32");
+                    }
+                    if (v.owned) releaseManaged(v);
+                }
+            }
             if (call.name.startsWith("__ow_obj_builtin_")) return genObjectBuiltin(call);
             if (call.name.equals("native_string_copy")) {
                 if (call.args.size() != 1) throw new RuntimeException("native_string_copy expects one pointer");
@@ -849,8 +1068,8 @@ public class LlvmIrGen {
             }
             StringBuilder args = new StringBuilder();
             for (int i = 0; i < call.args.size(); i++) {
-                Value av = genExpr(call.args.get(i));
                 String expected = llvmType(signature.paramTypes.get(i));
+                Value av = coerce(genExpr(call.args.get(i)), expected);
                 if (!av.type.equals(expected)) {
                     throw new RuntimeException("LLVM backend: function '" + call.name
                             + "' expects " + expected + " for argument " + (i + 1)
@@ -1897,6 +2116,33 @@ public class LlvmIrGen {
                   store i32 1, i32* %refs
                   %header = insertvalue %ow.string undef, i8* %data, 0
                   %result = insertvalue %ow.string %header, i32* %refs, 1
+                  ret %ow.string %result
+                }
+
+                """;
+    }
+
+    private static String nativeNumberTextHelpers() {
+        return """
+                declare i32 @llvm.fptosi.sat.i32.f64(double)
+
+                define %ow.string @__ow_native_string_from_int(i32 %value) {
+                entry:
+                  %buffer = alloca [32 x i8]
+                  %text = getelementptr [32 x i8], [32 x i8]* %buffer, i32 0, i32 0
+                  %format = getelementptr [3 x i8], [3 x i8]* @.text_int, i32 0, i32 0
+                  %written = call i32 (i8*, i64, i8*, ...) @snprintf(i8* %text, i64 32, i8* %format, i32 %value)
+                  %result = call %ow.string @__ow_native_string_copy(i8* %text)
+                  ret %ow.string %result
+                }
+
+                define %ow.string @__ow_native_string_from_float(double %value) {
+                entry:
+                  %buffer = alloca [32 x i8]
+                  %text = getelementptr [32 x i8], [32 x i8]* %buffer, i32 0, i32 0
+                  %format = getelementptr [6 x i8], [6 x i8]* @.text_float, i32 0, i32 0
+                  %written = call i32 (i8*, i64, i8*, ...) @snprintf(i8* %text, i64 32, i8* %format, double %value)
+                  %result = call %ow.string @__ow_native_string_copy(i8* %text)
                   ret %ow.string %result
                 }
 

@@ -72,7 +72,7 @@ public final class NativeModuleLlvmLowerer {
         functions.addAll(generatedFunctions.values());
         return new Ast.Program(List.of(), functions, source.enums,
                 source.interfaces, source.classes, source.models,
-                List.of(), List.of(), List.of(), List.of(), List.of(), main);
+                List.of(), List.of(), List.of(), List.of(), List.of(), main).withGlobals(source.globals);
     }
 
     private List<Ast.Stmt> rewrite(List<Ast.Stmt> body, Map<String, Instance> modules,
@@ -114,6 +114,19 @@ public final class NativeModuleLlvmLowerer {
                 result.add(new Ast.WhileStmt(rewriteExpr(loop.condition, modules, packages),
                         rewrite(loop.body, new LinkedHashMap<>(modules),
                                 new LinkedHashMap<>(packages))));
+            } else if (stmt instanceof Ast.SwitchStmt sw) {
+                List<Ast.CaseClause> cases = new ArrayList<>();
+                for (Ast.CaseClause clause : sw.cases) {
+                    List<Ast.Expr> values = new ArrayList<>();
+                    for (Ast.Expr value : clause.values) values.add(rewriteExpr(value, modules, packages));
+                    cases.add(new Ast.CaseClause(values, rewrite(clause.body,
+                            new LinkedHashMap<>(modules), new LinkedHashMap<>(packages))));
+                }
+                result.add(new Ast.SwitchStmt(rewriteExpr(sw.subject, modules, packages), cases,
+                        sw.defaultBody == null ? null : rewrite(sw.defaultBody,
+                                new LinkedHashMap<>(modules), new LinkedHashMap<>(packages))));
+            } else if (stmt instanceof Ast.BreakStmt || stmt instanceof Ast.ContinueStmt) {
+                result.add(stmt);
             } else {
                 throw unsupported("unsupported statement " + stmt.getClass().getSimpleName());
             }
@@ -151,6 +164,9 @@ public final class NativeModuleLlvmLowerer {
         if (expr instanceof Ast.Compare cmp)
             return new Ast.Compare(cmp.op, rewriteExpr(cmp.left, modules, packages),
                     rewriteExpr(cmp.right, modules, packages));
+        if (expr instanceof Ast.Logic logic)
+            return new Ast.Logic(logic.op, rewriteExpr(logic.left, modules, packages),
+                    logic.right == null ? null : rewriteExpr(logic.right, modules, packages));
         if (expr instanceof Ast.IntLit || expr instanceof Ast.StringLit ||
                 expr instanceof Ast.BoolLit || expr instanceof Ast.Var) return expr;
         throw unsupported("only i32/static module expressions are currently lowered, got " +

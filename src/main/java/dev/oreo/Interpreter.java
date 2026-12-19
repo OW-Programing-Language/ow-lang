@@ -137,6 +137,7 @@ public class Interpreter {
     private final Map<String, Ast.EnumDecl> enums = new HashMap<>();
     private final Map<String, Ast.InterfaceDecl> interfaces = new HashMap<>();
     private final Map<String, Object> globals = new HashMap<>();
+    private final Map<String, Ast.GlobalDecl> declaredGlobals = new HashMap<>();
     // OW-native singleton components, scoped to this interpreter instance.
     private final Map<String, OwObject> componentInstances = new LinkedHashMap<>();
     private final Set<String> constructingComponents = new LinkedHashSet<>();
@@ -303,6 +304,13 @@ public class Interpreter {
         validateInterfaceImplementations();
         validateComponentGraph();
         if (!models.isEmpty()) loadDb();
+        for (Ast.GlobalDecl global : program.globals) {
+            if (declaredGlobals.putIfAbsent(global.name, global) != null)
+                throw new RuntimeException("Duplicate global: " + global.name);
+            Object value = evalExpr(global.value, globals);
+            checkType(global.typeName, value, "global '" + global.name + "'");
+            globals.put(global.name, value);
+        }
     }
 
     public void run(Ast.Program program) {
@@ -519,6 +527,11 @@ public class Interpreter {
         ReturnSignal(Object value) { super(null, null, false, false); this.value = value; }
     }
 
+    private static final class LoopSignal extends RuntimeException {
+        static final LoopSignal BREAK = new LoopSignal(), CONTINUE = new LoopSignal();
+        private LoopSignal() { super(null, null, false, false); }
+    }
+
     private static class ResponseSignal extends RuntimeException {
         final Object value;
         ResponseSignal(Object value) { super(null, null, false, false); this.value = value; }
@@ -601,15 +614,21 @@ public class Interpreter {
         }
         if (s instanceof Ast.WhileStmt w) {
             while (truthy(evalExpr(w.condition, env))) {
-                execBlock(w.body, env);
+                try {
+                    execBlock(w.body, env);
+                } catch (LoopSignal signal) {
+                    if (signal == LoopSignal.BREAK) break;
+                }
             }
             return;
         }
+        if (s instanceof Ast.BreakStmt) throw LoopSignal.BREAK;
+        if (s instanceof Ast.ContinueStmt) throw LoopSignal.CONTINUE;
         if (s instanceof Ast.TryStmt t) {
             try {
                 try {
                     execBlock(t.tryBody, env);
-                } catch (ReturnSignal | ResponseSignal signal) {
+                } catch (ReturnSignal | ResponseSignal | LoopSignal signal) {
                     throw signal; // OW return/respond must not be caught
                 } catch (RuntimeException ex) {
                     if (t.catchBody == null) throw ex;
@@ -673,6 +692,14 @@ public class Interpreter {
 
     private void assign(String name, Object value, Map<String, Object> env) {
         if (env == globals) { globals.put(name, value); return; }
+        // Names introduced with a top-level `global` are shared on purpose;
+        // a parameter of the same name still shadows them.
+        Ast.GlobalDecl shared = declaredGlobals.get(name);
+        if (shared != null && !env.containsKey(name)) {
+            checkType(shared.typeName, value, "global '" + name + "'");
+            globals.put(name, value);
+            return;
+        }
         // A `set` inside a function/method targets the local scope: declare it
         // there (or update it if already local). We must NOT fall through to a
         // same-named global, or a callee's local would clobber the caller's
@@ -821,6 +848,14 @@ public class Interpreter {
                     yield li / ri;
                 }
                 default -> throw new RuntimeException("Unknown operator: " + b.op);
+            };
+        }
+        if (e instanceof Ast.Logic logic) {
+            boolean left = truthy(evalExpr(logic.left, env));
+            return switch (logic.op) {
+                case "not" -> left ? 0 : 1;
+                case "and" -> left && truthy(evalExpr(logic.right, env)) ? 1 : 0;
+                default -> left || truthy(evalExpr(logic.right, env)) ? 1 : 0;
             };
         }
         if (e instanceof Ast.Compare c) {
@@ -1468,8 +1503,11 @@ public class Interpreter {
                 if (!(value instanceof Boolean) && !(value instanceof Integer))
                     throw typeErr(typeName, value, what);
             }
-            case "array", "list" -> {
+            case "array", "list", "string_array", "mixed_array" -> {
                 if (!(value instanceof List<?>)) throw typeErr(typeName, value, what);
+            }
+            case "int_map", "string_map", "mixed_map" -> {
+                if (!(value instanceof OwRecord)) throw typeErr(typeName, value, what);
             }
             case "float", "double" -> {
                 if (!(value instanceof Double) && !(value instanceof Integer))

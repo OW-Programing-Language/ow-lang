@@ -121,11 +121,12 @@ public class NativeStringLlvmTest {
         assertTrue(llvm.contains("call void @__ow_native_string_release(%ow.string"));
     }
 
-    @Test public void mixedStringAndNumberPlusRemainsUnsupported() {
-        RuntimeException e = assertThrows(RuntimeException.class, () -> ir("""
-                main:
-                  print: "a" + 42
-                """));
-        assertTrue(e.getMessage().contains("numbers or string + string"));
+    @Test public void mixedStringAndNumberPlusConvertsLikeTheInterpreter() {
+        String ll = ir("main:\n  print: \"OW\" + 1\n  print: 1.5 + \"OW\"\n");
+        assertTrue(ll.contains("call %ow.string @__ow_native_string_from_int(i32 1)"));
+        assertTrue(ll.contains("call %ow.string @__ow_native_string_from_float(double"));
+        // The converted operand is a temporary and must not leak.
+        assertTrue(ll.contains("call void @__ow_native_string_release(%ow.string"));
     }
+
 }

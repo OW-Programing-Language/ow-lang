@@ -1,0 +1,27 @@
+name: OW native control flow
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Compiler tests
+        run: mvn -B -ntp package
+      - name: Interpreter and sanitized native output must match
+        run: |
+          java -jar target/OwIDE.jar run examples/native_control_flow.ow > /tmp/interpreted
+          java -jar target/OwIDE.jar llvm examples/native_control_flow.ow /tmp/flow.ll
+          clang -g -fsanitize=address,undefined /tmp/flow.ll -o /tmp/flow
+          /tmp/flow > /tmp/native
+          diff examples/native_control_flow.expected /tmp/interpreted
+          diff examples/native_control_flow.expected /tmp/native

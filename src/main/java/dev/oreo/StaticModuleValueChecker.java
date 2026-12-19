@@ -425,6 +425,11 @@ public final class StaticModuleValueChecker {
             inferValue(operation.right);
             return ValueType.primitive("bool");
         }
+        if (expr instanceof Ast.Logic operation) {
+            inferValue(operation.left);
+            if (operation.right != null) inferValue(operation.right);
+            return ValueType.primitive("bool");
+        }
         if (expr instanceof Ast.ArrayLit array) {
             for (Ast.Expr value : array.elements) inferValue(value);
             return ValueType.primitive("array");

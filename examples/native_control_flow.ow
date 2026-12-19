@@ -1,0 +1,80 @@
+# Runs identically interpreted and compiled: see docs/native-control-flow.md
+global hits int: 0
+global names string_map: {"a": "first"}
+global label string: "start" + "ed"
+global ratio float: 1.5
+
+fn touch(result int) -> int:
+  set hits: hits + 1
+  return: result
+
+fn same(a string, b string) -> bool:
+  return: a == b and not (a == "never")
+
+fn shadow(hits int) -> int:
+  set hits: hits + 100
+  return: hits
+
+fn rename(text string) -> string:
+  set label: label + "," + text
+  return: label
+
+fn kind(word string) -> string:
+  switch: word + ""
+    case "cat", "dog":
+      return: "pet"
+    case "ox":
+      set word: word + "!"
+    default:
+      return: "unknown"
+  return: word
+
+fn first_even(limit int) -> int:
+  set i: 0
+  while: true
+    set i: i + 1
+    if: i > limit
+      break
+    if: mod(i, 2) != 0
+      continue
+    return: i
+  return: -1
+
+main:
+  # Short circuit: the right side must not run.
+  if: touch(0) and touch(1)
+    print: "wrong"
+  if: touch(1) or touch(1)
+    print: "or"
+  print: hits
+  print: same("x" + "y", "xy")
+  print: shadow(5)
+  print: hits
+  print: rename("one")
+  print: rename("two")
+  set names["b"]: "second"
+  print: names["a"] + "/" + names["b"]
+  for word in ["cat", "ox", "dog", "emu"]:
+    if: word == "dog"
+      continue
+    print: word + "=" + kind(word)
+  set total: 0
+  for outer in [1, 2, 3]:
+    for inner in [10, 20, 30]:
+      if: inner == 30
+        break
+      switch: outer
+        case 2:
+          continue
+      set total: total + outer * inner
+  print: "total " + total
+  print: first_even(9) + first_even(1)
+  set n: -7
+  print: n + " " + mod(n, 3) + " " + str(-n) + " " + int(2.9) + " " + -(n + 1)
+  set equal: ratio * 2 == 3
+  print: equal
+  set flag: n < 0
+  set flag: true and flag
+  if: not flag
+    print: "wrong"
+  print: flag
