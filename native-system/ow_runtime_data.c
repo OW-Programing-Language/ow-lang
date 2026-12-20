@@ -395,10 +395,25 @@ static const char *map_case(const char *s, int upper) {
 }
 const char *ow_rt_text_lower(const char *s) { return map_case(s, 0); }
 const char *ow_rt_text_upper(const char *s) { return map_case(s, 1); }
-const char *ow_rt_text_trim(const char *s, const char *set) { /* set "" = whitespace */
-    s = S(s); if (!set || !*set) set = " \t\r\n\v\f";
-    size_t a = strspn(s, set), n = strlen(s);
-    while (n > a && strchr(set, s[n - 1])) n--;
+static size_t blank_size(const unsigned char *s, size_t n) { /* bytes of a Unicode blank at s, or 0 */
+    uint32_t v; int step = utf8_step(s, n, &v);
+    return step && (v == ' ' || (v >= 9 && v <= 13) || v == 0x85 || v == 0xa0 || v == 0x1680 || (v >= 0x2000 && v <= 0x200a) ||
+        v == 0x2028 || v == 0x2029 || v == 0x202f || v == 0x205f || v == 0x3000) ? (size_t)step : 0;
+}
+const char *ow_rt_text_trim(const char *s, const char *set) { /* set "" = blanks, as Go's TrimSpace */
+    s = S(s); size_t a = 0, n = strlen(s);
+    if (set && *set) {
+        a = strspn(s, set);
+        while (n > a && strchr(set, s[n - 1])) n--;
+        return ow_rt_textn(s + a, n - a);
+    }
+    for (size_t step; (step = blank_size((const unsigned char *)s + a, n - a)); a += step) {}
+    while (n > a) {
+        size_t last = n - 1;
+        while (last > a && (s[last] & 0xc0) == 0x80) last--;
+        if (blank_size((const unsigned char *)s + last, n - last) != n - last) break;
+        n = last;
+    }
     return ow_rt_textn(s + a, n - a);
 }
 const char *ow_rt_text_replace(const char *s, const char *from, const char *to) {

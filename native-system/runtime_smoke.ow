@@ -138,6 +138,7 @@ fn test_text() -> int:
   call: same(text_sub("hello", 1, 3) + text_sub("hello", 9, 1), "ell", "byte slice")
   call: same(text_lower("ÉCOLE ПРИВЕТ") + text_upper("straße"), "école приветSTRAßE", "case")
   call: same(text_trim("  a b \n", "") + text_trim("--x--", "-"), "a bx", "trim")
+  call: same("[" + text_trim(" 　 é  ", "") + text_trim(" ", "") + "]", "[é]", "trim Unicode blanks")
   call: same(text_replace("a.b.c", ".", "--"), "a--b--c", "replace")
   call: same(text_join(text_split("a,b,,c", ","), "|"), "a|b||c", "split")
   call: same(text_join(text_fields("  a  b\tc "), "|"), "a|b|c", "fields")
