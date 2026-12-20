@@ -58,6 +58,18 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/mongodb.gpg] https://repo.mongodb.org/apt/debian bookworm/mongodb-org/8.0 main" > /etc/apt/sources.list.d/mongodb.list
           apt-get update
           apt-get install -y --no-install-recommends libmongoc-dev mongodb-org-server
+      - if: matrix.part == 'mongo' && matrix.sanitizer == 'thread'
+        # ThreadSanitizer cannot see the locks of Debian's library and reports races
+        # inside it. Built this way, the library is checked as well.
+        run: |
+          apt-get install -y --no-install-recommends cmake make
+          git clone -q --depth 1 -b 1.30.4 https://github.com/mongodb/mongo-c-driver /tmp/mongoc
+          cmake -S /tmp/mongoc -B /tmp/mongoc/build -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_FLAGS=-fsanitize=thread \
+            -DCMAKE_INSTALL_PREFIX=/opt/mongoc -DCMAKE_INSTALL_LIBDIR=lib -DENABLE_STATIC=ON -DENABLE_SHARED=OFF -DENABLE_TESTS=OFF -DENABLE_EXAMPLES=OFF \
+            -DENABLE_SASL=OFF -DENABLE_SNAPPY=OFF -DENABLE_ZSTD=OFF -DENABLE_CLIENT_SIDE_ENCRYPTION=OFF -DENABLE_MONGODB_AWS_AUTH=OFF -DUSE_BUNDLED_UTF8PROC=ON
+          make -s -C /tmp/mongoc/build -j4 install
+          echo "PKG_CONFIG_PATH=/opt/mongoc/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "MONGOC=libmongoc-static-1.0" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - run: mvn -B -ntp -DskipTests package
       - run: bash native-system/optional_smoke.sh ${{ matrix.part }} ${{ matrix.sanitizer }}

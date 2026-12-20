@@ -4,7 +4,7 @@
 # Voice has no server to install; VoicePeer.ow is the other side.
 set -eu
 part=$1; san=${2:-address,undefined}; here=$(cd "$(dirname "$0")" && pwd); work=$(mktemp -d)
-case $part in amqp) lib=librabbitmq ;; mongo) lib=libmongoc-1.0 ;; voice) lib=libsodium ;; *) echo "amqp, mongo or voice"; exit 2 ;; esac
+case $part in amqp) lib=librabbitmq ;; mongo) lib=${MONGOC:-libmongoc-1.0} ;; voice) lib=libsodium ;; *) echo "amqp, mongo or voice"; exit 2 ;; esac
 java -jar "$here/../target/OwIDE.jar" llvm "$here/${part}_smoke.ow" "$work/smoke.ll"
 clang -std=gnu11 -g -O1 -Wall -Wextra -Werror -Wno-override-module -fsanitize="$san" "$work/smoke.ll" \
   "$here"/ow_runtime{,_data,_net}.c "$here"/ow_runtime_"$part"*.c "$here"/ow_system*.c \
