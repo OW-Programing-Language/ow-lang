@@ -157,6 +157,7 @@ fn test_text() -> int:
   call: check(bits_has("1099511627784", "8") and not bits_has("16", "8"), "permission test")
   call: same(bits_clear("12", "8"), "4", "permission clear")
   call: check(id_compare("99999999999999999", "100000000000000000") == -1, "id order")
+  call: check(id_part("175928847299117063", 22, 6) == 1, "id part")
   call: same(time_rfc3339(snowflake_time("175928847299117063"), "UTC"), "2016-04-30T11:18:25Z", "snowflake time")
   return: 0
 

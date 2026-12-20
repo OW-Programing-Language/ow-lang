@@ -205,8 +205,7 @@ public class LlvmIrGen {
         localTypes = new LinkedHashMap<>();
         currentReturnType = llvmType(fn.returnType);
 
-        if (isManaged(currentReturnType) &&
-            (fn.body.isEmpty() || !(fn.body.get(fn.body.size() - 1) instanceof Ast.ReturnStmt))) {
+        if (isManaged(currentReturnType) && !alwaysReturns(fn.body)) {
             throw new RuntimeException("LLVM backend: array/string-returning function '" + fn.name
                     + "' must end with an explicit return");
         }
@@ -2275,6 +2274,14 @@ public class LlvmIrGen {
         return t;
     }
 
+    private static boolean alwaysReturns(List<Ast.Stmt> stmts) {
+        if (stmts == null || stmts.isEmpty()) return false;
+        Ast.Stmt last = stmts.get(stmts.size() - 1);
+        if (last instanceof Ast.IfStmt i) return alwaysReturns(i.thenBody) && alwaysReturns(i.elseBody);
+        if (last instanceof Ast.SwitchStmt sw)
+            return alwaysReturns(sw.defaultBody) && sw.cases.stream().allMatch(c -> alwaysReturns(c.body));
+        return last instanceof Ast.ReturnStmt;
+    }
     /** Temporaries are named %t0, %t1, ...: a variable with such a name gets a suffix. */
     private static String localSlot(String name) {
         return "%" + name + (name.matches("t\\d+") ? ".v" : "");

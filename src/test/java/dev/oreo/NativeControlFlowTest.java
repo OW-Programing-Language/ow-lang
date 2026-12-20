@@ -44,6 +44,14 @@ public class NativeControlFlowTest {
         assertTrue(ll.contains("%t1.v = alloca i32"));
     }
 
+    @Test public void branchesMayAllReturnText() {
+        String body = "fn name(n int) -> string:\n  switch: n\n    case 1:\n      return: \"one\"\n    default:\n"
+                + "      if: n > 1\n        return: \"many\"\n      else:\n        return: \"none\"\nmain:\n  print: name(1) + name(5) + name(0)\n";
+        assertNotNull(ir(body));
+        assertEquals("onemanynone\n", run(parse(body)));
+        assertTrue(error("fn f(n int) -> string:\n  if: n\n    return: \"a\"\nmain:\n  print: f(0)\n").contains("explicit return"));
+    }
+
     @Test public void carriageReturnIsAnEscape() {
         assertEquals("3\n", run(parse("main:\n  print: len(\"a\\r\\n\")\n")));
         assertTrue(ir("main:\n  print: \"a\\r\\n\"\n").contains("a\\0D\\0A"));
