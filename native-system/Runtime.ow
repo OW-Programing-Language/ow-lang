@@ -35,11 +35,13 @@ extern fn ow_rt_rename(left string, right string) -> int
 extern fn ow_rt_file_blob(path string, max_bytes int) -> ptr
 extern fn ow_rt_write_blob(path string, blob ptr, permissions int) -> int
 extern fn ow_rt_list(path string) -> ptr
+extern fn ow_rt_program_find(name string) -> ptr
 extern fn ow_rt_proc_spawn(argv_json ptr, with_stdin int, merge_stderr int) -> ptr
 extern fn ow_rt_proc_read(handle ptr, limit int, timeout_ms float) -> ptr
 extern fn ow_rt_proc_write(handle ptr, blob ptr) -> int
 extern fn ow_rt_proc_close_stdin(handle ptr) -> int
 extern fn ow_rt_proc_kill(handle ptr) -> int
+extern fn ow_rt_proc_errors(handle ptr) -> ptr
 extern fn ow_rt_proc_close(handle ptr) -> int
 
 # JSON, YAML, bytes, crypto, text, regular expressions, SQLite
@@ -148,6 +150,10 @@ extern fn ow_rt_ws_receive(handle ptr, timeout_ms float) -> int
 extern fn ow_rt_ws_text(handle ptr) -> ptr
 extern fn ow_rt_ws_blob(handle ptr) -> ptr
 extern fn ow_rt_ws_code(handle ptr) -> int
+extern fn ow_rt_ws_reason(handle ptr) -> ptr
+extern fn ow_rt_ws_name(handle ptr, name string) -> int
+extern fn ow_rt_ws_named(name string) -> ptr
+extern fn ow_rt_ws_refuse(handle ptr, code int, reason string) -> int
 extern fn ow_rt_ws_shutdown(handle ptr, code int) -> int
 extern fn ow_rt_ws_close(handle ptr, code int) -> int
 extern fn ow_rt_serve(host string, port int, max_body int) -> ptr
@@ -162,6 +168,7 @@ extern fn ow_rt_request_peer(handle ptr) -> ptr
 extern fn ow_rt_request_header(handle ptr, name string) -> ptr
 extern fn ow_rt_request_body(handle ptr) -> ptr
 extern fn ow_rt_request_reply(handle ptr, status int, kind string, blob ptr) -> int
+extern fn ow_rt_request_reply_with(handle ptr, status int, headers string, blob ptr) -> int
 extern fn ow_rt_request_websocket(handle ptr) -> ptr
 extern fn ow_rt_sock_error() -> ptr
 extern fn ow_rt_tcp_connect(host string, port int, timeout_ms int) -> ptr
@@ -232,6 +239,8 @@ fn file_write_blob(path string, blob ptr, permissions int) -> int:
   return: ow_rt_write_blob(path, blob, permissions)
 fn file_list(path string) -> ptr:
   return: ow_rt_list(path)
+fn program_find(name string) -> string:
+  return: system_text(ow_rt_program_find(name))
 fn proc_spawn(argv_json ptr, with_stdin int, merge_stderr int) -> ptr:
   return: ow_rt_proc_spawn(argv_json, with_stdin, merge_stderr)
 fn proc_read(handle ptr, limit int, timeout_ms float) -> ptr:
@@ -242,6 +251,8 @@ fn proc_close_stdin(handle ptr) -> int:
   return: ow_rt_proc_close_stdin(handle)
 fn proc_kill(handle ptr) -> int:
   return: ow_rt_proc_kill(handle)
+fn proc_errors(handle ptr) -> string:
+  return: system_text(ow_rt_proc_errors(handle))
 fn proc_close(handle ptr) -> int:
   return: ow_rt_proc_close(handle)
 
@@ -454,6 +465,14 @@ fn ws_blob(handle ptr) -> ptr:
   return: ow_rt_ws_blob(handle)
 fn ws_code(handle ptr) -> int:
   return: ow_rt_ws_code(handle)
+fn ws_reason(handle ptr) -> string:
+  return: system_text(ow_rt_ws_reason(handle))
+fn ws_name(handle ptr, name string) -> int:
+  return: ow_rt_ws_name(handle, name)
+fn ws_named(name string) -> ptr:
+  return: ow_rt_ws_named(name)
+fn ws_refuse(handle ptr, code int, reason string) -> int:
+  return: ow_rt_ws_refuse(handle, code, reason)
 fn ws_shutdown(handle ptr, code int) -> int:
   return: ow_rt_ws_shutdown(handle, code)
 fn ws_close(handle ptr, code int) -> int:
@@ -482,6 +501,8 @@ fn request_body(handle ptr) -> ptr:
   return: ow_rt_request_body(handle)
 fn request_reply(handle ptr, status int, kind string, blob ptr) -> int:
   return: ow_rt_request_reply(handle, status, kind, blob)
+fn request_reply_with(handle ptr, status int, headers string, blob ptr) -> int:
+  return: ow_rt_request_reply_with(handle, status, headers, blob)
 fn request_websocket(handle ptr) -> ptr:
   return: ow_rt_request_websocket(handle)
 fn sock_error() -> string:
