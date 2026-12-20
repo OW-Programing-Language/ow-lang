@@ -118,6 +118,7 @@ extern fn ow_rt_bits_has(value string, mask string) -> int
 extern fn ow_rt_bits_or(left string, right string) -> ptr
 extern fn ow_rt_bits_clear(left string, right string) -> ptr
 extern fn ow_rt_id_compare(left string, right string) -> int
+extern fn ow_rt_id_part(id string, shift int, count int) -> int
 extern fn ow_rt_snowflake_time(id string) -> float
 extern fn ow_rt_re_valid(pattern string) -> int
 extern fn ow_rt_re_find(pattern string, text string, limit int) -> ptr
@@ -391,6 +392,8 @@ fn bits_clear(left string, right string) -> string:
   return: system_text(ow_rt_bits_clear(left, right))
 fn id_compare(left string, right string) -> int:
   return: ow_rt_id_compare(left, right)
+fn id_part(id string, shift int, count int) -> int:
+  return: ow_rt_id_part(id, shift, count)
 fn snowflake_time(id string) -> float:
   return: ow_rt_snowflake_time(id)
 fn regex_valid(pattern string) -> int:

@@ -488,6 +488,8 @@ int ow_rt_bits_has(const char *v, const char *mask) { return (u64(v) & u64(mask)
 const char *ow_rt_bits_or(const char *a, const char *b) { return u64_text(u64(a) | u64(b)); }
 const char *ow_rt_bits_clear(const char *a, const char *b) { return u64_text(u64(a) & ~u64(b)); }
 int ow_rt_id_compare(const char *a, const char *b) { uint64_t x = u64(a), y = u64(b); return (x > y) - (x < y); }
+/* (id >> shift) mod n: shard numbers, default avatars. */
+int ow_rt_id_part(const char *id, int shift, int n) { return n > 0 && shift >= 0 && shift < 64 ? (int)((u64(id) >> shift) % (unsigned)n) : 0; }
 double ow_rt_snowflake_time(const char *id) { return (double)((u64(id) >> 22) + 1420070400000ull) / 1000.0; }
 
 /* ---- regular expressions (PCRE2, UTF-8, bounded backtracking) ---- */
