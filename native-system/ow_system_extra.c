@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #define OW_FILE_LIMIT (4u * 1024u * 1024u)
+#define OW_JSON_LIMIT (64u * 1024u * 1024u) /* large Gateway payloads */
 
 const char *ow_sys_env(const char *name) { return name ? getenv(name) : NULL; }
 void *ow_sys_read_text(const char *path) {
@@ -139,7 +140,7 @@ static char *json_ascii(const char *text) {
 }
 /* Owned JSON root, borrowed child handles. Strict parser, bounded depth/input. */
 void *ow_sys_json_parse(const char *text) {
-    if(!text || strlen(text)>OW_FILE_LIMIT || !valid_utf8((const unsigned char *)text))return NULL;
+    if(!text || strlen(text)>OW_JSON_LIMIT || !valid_utf8((const unsigned char *)text))return NULL;
     char *normalized=json_ascii(text);if(!normalized)return NULL;
     struct json_tokener *t=json_tokener_new_ex(64); if(!t){free(normalized);return NULL;}
     json_tokener_set_flags(t,JSON_TOKENER_STRICT);

@@ -205,6 +205,7 @@ public class Lexer {
                         switch (esc) {
                             case 'n':  sb.append('\n'); break;
                             case 't':  sb.append('\t'); break;
+                            case 'r':  sb.append('\r'); break;
                             case '"':  sb.append('"');  break;
                             case '\\': sb.append('\\'); break;
                             default: sb.append(esc);

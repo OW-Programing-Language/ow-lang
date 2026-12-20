@@ -38,6 +38,17 @@ public class NativeControlFlowTest {
         assertTrue(ll.contains("logic.end."));
     }
 
+    @Test public void localsNeverCollideWithGeneratedNames() {
+        String ll = ir("fn f(entry int) -> int:\n  return: entry + 1\nmain:\n  set entry: f(1)\n  set t1: 5\n  print: entry + t1\n");
+        assertFalse(ll.substring(ll.indexOf("define i32 @f(")).contains("\nentry:"));
+        assertTrue(ll.contains("%t1.v = alloca i32"));
+    }
+
+    @Test public void carriageReturnIsAnEscape() {
+        assertEquals("3\n", run(parse("main:\n  print: len(\"a\\r\\n\")\n")));
+        assertTrue(ir("main:\n  print: \"a\\r\\n\"\n").contains("a\\0D\\0A"));
+    }
+
     @Test public void managedGlobalsAreRetainedAndReleased() {
         String ll = ir("global g string: \"a\" + \"b\"\nfn f(v string) -> int:\n  set g: v\n  return: 0\nmain:\n  call: f(g)\n");
         assertTrue(ll.contains("@__ow_global_g = internal global %ow.string zeroinitializer"));

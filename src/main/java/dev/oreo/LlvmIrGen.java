@@ -219,12 +219,12 @@ public class LlvmIrGen {
             header.append(llvmType(fn.paramTypes.get(i))).append(" %")
                   .append(fn.params.get(i)).append(".arg");
         }
-        header.append(") {\nentry:\n");
+        header.append(") {\nfn.entry:\n");
 
         for (int i = 0; i < fn.params.size(); i++) {
             String pname = fn.params.get(i);
             String type = llvmType(fn.paramTypes.get(i));
-            String ptr = "%" + pname;
+            String ptr = localSlot(pname);
             if (locals.putIfAbsent(pname, ptr) != null) {
                 throw new RuntimeException("LLVM backend: duplicate parameter: " + pname);
             }
@@ -288,7 +288,7 @@ public class LlvmIrGen {
         localTypes = new HashMap<>();
 
         StringBuilder header = new StringBuilder();
-        header.append("define i32 @main() {\nentry:\n");
+        header.append("define i32 @main() {\nfn.entry:\n");
 
         for (Ast.GlobalDecl global : globals)
             genStmt(new Ast.SetStmt(global.name, global.typeName, global.value, global.span));
@@ -309,7 +309,7 @@ public class LlvmIrGen {
             // Comparisons are numbers in OW: a variable holding one stays an int.
             else v = coerce(v, v.type.equals("i1") ? "i32" : v.type);
             if (existing == null) {
-                String ptr = "%" + s.name;
+                String ptr = localSlot(s.name);
                 locals.put(s.name, ptr);
                 localTypes.put(s.name, v.type);
                 if (isManaged(v.type)) {
@@ -2275,5 +2275,9 @@ public class LlvmIrGen {
         return t;
     }
 
+    /** Temporaries are named %t0, %t1, ...: a variable with such a name gets a suffix. */
+    private static String localSlot(String name) {
+        return "%" + name + (name.matches("t\\d+") ? ".v" : "");
+    }
     private String newTemp() { return "%t" + (tempId++); }
 }
