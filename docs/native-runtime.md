@@ -44,6 +44,8 @@ them against a real server.
 
 - Call `runtime_start()` first, from `main`. `ow_rt_spawn(native_callback("f"), text)`
   runs `fn f(unused int) -> int` in the background; it reads `text` with `task_payload()`.
+- Any number of tasks may be started. They run on up to 400 threads (sleeping ones
+  not counted), in the order they were started; more tasks wait for a free thread.
 - `ow_rt_on(name, native_callback("f"))` registers a handler and
   `task_emit(name, text)` starts it, so a library can call functions its user chose.
 - Only one task runs OW code at a time. Control moves to another task **only**

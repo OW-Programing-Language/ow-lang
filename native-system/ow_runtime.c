@@ -25,18 +25,64 @@ void *ow_rt_must(void *p) {
     return p;
 }
 
-/* ---- one OW task at a time (fair ticket lock) ---- */
+/* ---- one OW task at a time, first come first served ---- */
+/* Leaving wakes the next waiter only: thousands of waiting tasks cost nothing. */
+struct waiter { struct waiter *next; pthread_cond_t turn; int go; };
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t turn = PTHREAD_COND_INITIALIZER;
-static unsigned long next_ticket, serving;
+static struct waiter *waiting_first, **waiting_last = &waiting_first;
+static int taken;
 static int started;
 static __thread int inside;
+
+/* Tasks wait in line for a worker thread. A new worker starts only while fewer than
+ * BUSY_MAX of them want to run OW code; the others are blocked in a system call.
+ * All of this is guarded by the gate's mutex. */
+#define BUSY_MAX 8
+#define WORKERS_MAX 400 /* not counting sleeping ones; bounds open connections */
+#define THREADS_MAX 8000
+#define IDLE_MS 10000
+struct task { struct task *next; int (*body)(int); char *payload; };
+static struct task *line_first, **line_last = &line_first;
+static struct waiter *idle_workers;
+static int workers, resting, busy, coming; /* coming: woken or started, has not taken a task yet */
+static __thread int worker, counted;
+static void *worker_main(void *unused);
+
+static void staff(void) { /* the mutex is held */
+    if (!line_first || busy + coming >= BUSY_MAX) return;
+    struct waiter *w = idle_workers;
+    if (w) {
+        idle_workers = w->next;
+        w->go = 1;
+        pthread_cond_signal(&w->turn);
+        coming++;
+        return;
+    }
+    if (workers - resting >= WORKERS_MAX || workers >= THREADS_MAX) return;
+    pthread_attr_t attr; pthread_t id;
+    sigset_t all, old;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 2u << 20);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &old); /* signals go to main */
+    /* When the system refuses, the task stays in line for the next worker that is free. */
+    if (!pthread_create(&id, &attr, worker_main, NULL)) { workers++; coming++; }
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    pthread_attr_destroy(&attr);
+}
 
 void ow_rt_enter(void) {
     if (!started || inside) return;
     pthread_mutex_lock(&gate);
-    unsigned long mine = next_ticket++;
-    while (mine != serving) pthread_cond_wait(&turn, &gate);
+    if (worker && !counted) { counted = 1; busy++; }
+    if (taken) {
+        struct waiter me = { NULL, PTHREAD_COND_INITIALIZER, 0 };
+        *waiting_last = &me;
+        waiting_last = &me.next;
+        while (!me.go) pthread_cond_wait(&me.turn, &gate);
+        pthread_cond_destroy(&me.turn);
+    }
+    taken = 1;
     pthread_mutex_unlock(&gate);
     inside = 1;
 }
@@ -44,8 +90,15 @@ void ow_rt_leave(void) {
     if (!started || !inside) return;
     inside = 0;
     pthread_mutex_lock(&gate);
-    serving++;
-    pthread_cond_broadcast(&turn);
+    struct waiter *next = waiting_first;
+    if (next) { /* handed over without opening the gate, so nobody can overtake */
+        waiting_first = next->next;
+        if (!waiting_first) waiting_last = &waiting_first;
+        next->go = 1;
+        pthread_cond_signal(&next->turn);
+    } else taken = 0;
+    if (counted) { counted = 0; busy--; }
+    staff();
     pthread_mutex_unlock(&gate);
 }
 
@@ -80,23 +133,59 @@ char *ow_rt_textn(const char *src, size_t n) {
 }
 
 /* ---- tasks ---- */
-struct task { int (*body)(int); char *payload; };
 static __thread char *task_payload;
 static int live_tasks;
 static atomic_int stop_flag; /* set in the signal handler, read by every thread */
 
-static void *task_main(void *arg) {
-    struct task t = *(struct task *)arg;
-    free(arg);
-    ow_rt_enter();
-    task_payload = t.payload;
-    t.body(0);
-    ow_rt_pool_release(0);
+/* Waits for a task, NULL after some time without one. The mutex is held. */
+static struct task *next_task(void) {
+    if (!line_first) {
+        struct waiter me = { .next = idle_workers };
+        struct timespec until;
+        pthread_condattr_t a; pthread_condattr_init(&a);
+        pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+        pthread_cond_init(&me.turn, &a); pthread_condattr_destroy(&a);
+        idle_workers = &me;
+        clock_gettime(CLOCK_MONOTONIC, &until);
+        until.tv_sec += IDLE_MS / 1000;
+        while (!me.go && pthread_cond_timedwait(&me.turn, &gate, &until) != ETIMEDOUT) {}
+        if (me.go) coming--;
+        else {
+            struct waiter **at = &idle_workers;
+            while (*at != &me) at = &(*at)->next;
+            *at = me.next;
+        }
+        pthread_cond_destroy(&me.turn);
+    }
+    struct task *t = line_first;
+    if (t) {
+        line_first = t->next;
+        if (!line_first) line_last = &line_first;
+        counted = 1; busy++;
+    }
+    return t;
+}
+static void *worker_main(void *unused) {
+    struct task *t;
+    worker = 1;
+    pthread_mutex_lock(&gate);
+    coming--;
+    while ((t = next_task())) {
+        pthread_mutex_unlock(&gate);
+        ow_rt_enter();
+        task_payload = t->payload;
+        t->body(0);
+        ow_rt_pool_release(0);
+        task_payload = NULL;
+        free(t->payload); free(t);
+        live_tasks--;
+        ow_rt_leave();
+        pthread_mutex_lock(&gate);
+    }
+    workers--;
+    pthread_mutex_unlock(&gate);
     free(pool); pool = NULL; pool_cap = 0;
-    free(t.payload);
-    live_tasks--;
-    ow_rt_leave();
-    return NULL;
+    return unused;
 }
 static void on_signal(int sig) { (void)sig; stop_flag = 1; }
 
@@ -119,16 +208,10 @@ int ow_rt_spawn(int (*body)(int), const char *payload) {
     struct task *t = ow_rt_must(calloc(1, sizeof(*t)));
     t->body = body;
     t->payload = ow_rt_must(strdup(payload ? payload : ""));
-    pthread_attr_t attr; pthread_t id;
-    sigset_t all, old;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 2u << 20);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &old); /* signals go to main */
-    int rc = pthread_create(&id, &attr, task_main, t);
-    pthread_sigmask(SIG_SETMASK, &old, NULL);
-    pthread_attr_destroy(&attr);
-    if (rc) { free(t->payload); free(t); return -1; }
+    pthread_mutex_lock(&gate);
+    *line_last = t; line_last = &t->next;
+    staff();
+    pthread_mutex_unlock(&gate);
     live_tasks++;
     return 0;
 }
@@ -161,12 +244,20 @@ double ow_rt_now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
 }
+static void rest(int change) {
+    if (!worker) return;
+    pthread_mutex_lock(&gate);
+    resting += change;
+    pthread_mutex_unlock(&gate);
+}
 int ow_rt_sleep(double ms) {
     if (!(ms > 0)) ms = 0;
+    rest(1);
     ow_rt_leave();
     struct timespec ts = { (time_t)(ms / 1000), (long)(fmod(ms, 1000) * 1e6) };
     /* A stop request interrupts main's sleep through EINTR. */
     while (nanosleep(&ts, &ts) && errno == EINTR && !stop_flag) {}
+    rest(-1);
     ow_rt_enter();
     return 0;
 }
@@ -178,16 +269,9 @@ int ow_rt_exit(int code) {
 
 /* ---- named queues: wake a waiting task and hand it text ---- */
 struct item { struct item *next; char *text; };
-struct queue { struct queue *next; char *name; struct item *head, *tail; int size, waiting; };
+struct queue { struct queue *next; char *name; struct item *head, *tail; int size, waiting; pthread_cond_t filled; };
 static struct queue *queues;
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t queue_signal;
-static pthread_once_t queue_once = PTHREAD_ONCE_INIT;
-static void queue_setup(void) {
-    pthread_condattr_t a; pthread_condattr_init(&a);
-    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
-    pthread_cond_init(&queue_signal, &a); pthread_condattr_destroy(&a);
-}
 static struct queue **queue_find(const char *name) {
     struct queue **q = &queues;
     while (*q && strcmp((*q)->name, name)) q = &(*q)->next;
@@ -198,30 +282,34 @@ static struct queue *queue_get(const char *name) {
     if (!*q) {
         *q = ow_rt_must(calloc(1, sizeof(**q)));
         (*q)->name = ow_rt_must(strdup(name));
+        pthread_condattr_t a; pthread_condattr_init(&a);
+        pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+        pthread_cond_init(&(*q)->filled, &a); pthread_condattr_destroy(&a);
     }
     return *q;
 }
 static void queue_trim(const char *name) { /* idle queues cost nothing */
     struct queue **at = queue_find(name), *q = *at;
-    if (q && !q->head && !q->waiting) { *at = q->next; free(q->name); free(q); }
+    if (q && !q->head && !q->waiting) {
+        *at = q->next;
+        pthread_cond_destroy(&q->filled); free(q->name); free(q);
+    }
 }
 int ow_rt_queue_push(const char *name, const char *text) {
     if (!name || !text) return -1;
-    pthread_once(&queue_once, queue_setup);
     struct item *i = ow_rt_must(calloc(1, sizeof(*i)));
     i->text = ow_rt_must(strdup(text));
     pthread_mutex_lock(&queue_lock);
     struct queue *q = queue_get(name);
     if (q->tail) q->tail->next = i; else q->head = i;
     q->tail = i; q->size++;
-    pthread_cond_broadcast(&queue_signal);
+    pthread_cond_signal(&q->filled);
     pthread_mutex_unlock(&queue_lock);
     return 0;
 }
 /* NULL on timeout. timeout_ms < 0 waits forever. */
 const char *ow_rt_queue_pop(const char *name, double timeout_ms) {
     if (!name) return NULL;
-    pthread_once(&queue_once, queue_setup);
     char *text = NULL;
     struct timespec until;
     clock_gettime(CLOCK_MONOTONIC, &until);
@@ -235,8 +323,8 @@ const char *ow_rt_queue_pop(const char *name, double timeout_ms) {
     struct queue *q = queue_get(name);
     q->waiting++;
     while (!q->head && timeout_ms != 0) {
-        if (timeout_ms < 0) pthread_cond_wait(&queue_signal, &queue_lock);
-        else if (pthread_cond_timedwait(&queue_signal, &queue_lock, &until) == ETIMEDOUT) break;
+        if (timeout_ms < 0) pthread_cond_wait(&q->filled, &queue_lock);
+        else if (pthread_cond_timedwait(&q->filled, &queue_lock, &until) == ETIMEDOUT) break;
     }
     if (q->head) {
         struct item *i = q->head;
