@@ -1,0 +1,41 @@
+import "Runtime.ow"
+
+# MongoDB client. Optional: link ow_runtime_mongo.c and libmongoc-1.0 as well.
+# Documents are JSON values in MongoDB's extended form. See docs/native-runtime.md.
+extern fn ow_rt_mongo_error() -> ptr
+extern fn ow_rt_mongo_open(url string, database string, connect_ms int, call_ms int) -> ptr
+extern fn ow_rt_mongo_close(handle ptr) -> int
+extern fn ow_rt_mongo_find(handle ptr, collection string, filter ptr, options ptr) -> ptr
+extern fn ow_rt_mongo_insert(handle ptr, collection string, doc ptr) -> int
+extern fn ow_rt_mongo_replace(handle ptr, collection string, filter ptr, doc ptr, upsert int) -> int
+extern fn ow_rt_mongo_delete(handle ptr, collection string, filter ptr, only_first int) -> int
+extern fn ow_rt_mongo_index(handle ptr, collection string, keys ptr, options ptr) -> int
+extern fn ow_rt_mongo_command(handle ptr, command ptr) -> ptr
+
+# Why this task's last call failed.
+fn mongo_error() -> string:
+  return: system_text(ow_rt_mongo_error())
+fn mongo_open(url string, database string, connect_ms int, call_ms int) -> ptr:
+  return: ow_rt_mongo_open(url, database, connect_ms, call_ms)
+fn mongo_close(handle ptr) -> int:
+  return: ow_rt_mongo_close(handle)
+fn mongo_find(handle ptr, collection string, filter ptr, options ptr) -> ptr:
+  return: ow_rt_mongo_find(handle, collection, filter, options)
+fn mongo_insert(handle ptr, collection string, doc ptr) -> int:
+  return: ow_rt_mongo_insert(handle, collection, doc)
+fn mongo_replace(handle ptr, collection string, filter ptr, doc ptr, upsert int) -> int:
+  return: ow_rt_mongo_replace(handle, collection, filter, doc, upsert)
+fn mongo_delete(handle ptr, collection string, filter ptr, only_first int) -> int:
+  return: ow_rt_mongo_delete(handle, collection, filter, only_first)
+fn mongo_index(handle ptr, collection string, keys ptr, options ptr) -> int:
+  return: ow_rt_mongo_index(handle, collection, keys, options)
+fn mongo_command(handle ptr, command ptr) -> ptr:
+  return: ow_rt_mongo_command(handle, command)
+
+# A date value for documents; unix_time in seconds, kept to the millisecond.
+fn mongo_date(unix_time float) -> ptr:
+  set number: json_object()
+  call: json_set_text(number, "$numberLong", text_fixed(unix_time * 1000.0, 0))
+  set date: json_object()
+  call: json_set(date, "$date", number)
+  return: date

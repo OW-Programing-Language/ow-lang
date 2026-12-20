@@ -120,6 +120,7 @@ static struct reply *perform(const char *method, const char *url, const char *he
         goto done;
     }
     curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_PATH_AS_IS, 1L); /* "a/../b" typed by a user must not become "b" */
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, strncasecmp(url, "https:", 6) ? "http,https" : "https");
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, redirects > 0 ? 1L : 0L);
@@ -668,38 +669,104 @@ void *ow_rt_request_websocket(void *h) {
 
 /* ---- TCP and UDP ---- */
 struct sock { int fd, users, closed; };
+/* Why this task's last socket call failed. */
+static __thread char sock_reason[400];
+static void sock_cause(int err, char *out, size_t size) { /* "connection refused": lower case, so it reads well in a sentence */
+    snprintf(out, size, "%s", strerror(err));
+    if (out[0] >= 'A' && out[0] <= 'Z' && !(out[1] >= 'A' && out[1] <= 'Z')) out[0] += 'a' - 'A';
+}
+static void sock_name(const struct sockaddr *a, socklen_t len, char *out, size_t size) { /* 1.2.3.4:80 or [::1]:80 */
+    char host[80] = "", port[8] = "";
+    getnameinfo(a, len, host, sizeof(host), port, sizeof(port), NI_NUMERICHOST | NI_NUMERICSERV);
+    snprintf(out, size, strchr(host, ':') ? "[%s]:%s" : "%s:%s", host, port);
+}
+static void sock_failed(int fd, const char *what, int err) { /* err 0: the wait timed out */
+    struct sockaddr_storage here, there;
+    socklen_t n = sizeof(here), m = sizeof(there);
+    char from[100] = "", to[100] = "", why[100];
+    if (!getsockname(fd, (struct sockaddr *)&here, &n)) sock_name((struct sockaddr *)&here, n, from, sizeof(from));
+    if (!getpeername(fd, (struct sockaddr *)&there, &m)) sock_name((struct sockaddr *)&there, m, to, sizeof(to));
+    sock_cause(err, why, sizeof(why));
+    if (err) snprintf(sock_reason, sizeof(sock_reason), "%s tcp %s->%s: %s: %s", what, from, to, what, why);
+    else snprintf(sock_reason, sizeof(sock_reason), "%s tcp %s->%s: i/o timeout", what, from, to);
+}
+const char *ow_rt_sock_error(void) { return ow_rt_textn(sock_reason, strlen(sock_reason)); }
+
+static int dial_failed(const struct addrinfo *a, int err) { /* err 0: the wait timed out */
+    if (sock_reason[0]) return -1; /* the first address explains the failure best */
+    char name[100], why[100];
+    sock_name(a->ai_addr, a->ai_addrlen, name, sizeof(name));
+    sock_cause(err, why, sizeof(why));
+    if (err) snprintf(sock_reason, sizeof(sock_reason), "dial tcp %s: connect: %s", name, why);
+    else snprintf(sock_reason, sizeof(sock_reason), "dial tcp %s: i/o timeout", name);
+    return -1;
+}
 static int dial(const char *host, int port, int type, int timeout_ms) { /* caller has left the gate */
     struct addrinfo hints = { .ai_socktype = type, .ai_family = AF_UNSPEC }, *list = NULL;
     char p[16];
     int fd = -1, on = 1;
+    sock_reason[0] = 0;
     snprintf(p, sizeof(p), "%d", port);
-    if (getaddrinfo(host, p, &hints, &list)) return -1;
+    if (getaddrinfo(host, p, &hints, &list)) {
+        snprintf(sock_reason, sizeof(sock_reason), "dial tcp: lookup %.200s: no such host", host);
+        return -1;
+    }
     for (struct addrinfo *a = list; a && fd < 0; a = a->ai_next) {
         if ((fd = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC | SOCK_NONBLOCK, a->ai_protocol)) < 0) continue;
-        int err = 0;
+        if (!connect(fd, a->ai_addr, a->ai_addrlen)) break;
+        int err = errno, late = 0;
         socklen_t n = sizeof(err);
-        if (connect(fd, a->ai_addr, a->ai_addrlen) && (errno != EINPROGRESS || wait_fd(fd, POLLOUT, timeout_ms) <= 0 ||
-            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &n) || err)) { close(fd); fd = -1; }
+        if (err == EINPROGRESS) {
+            late = wait_fd(fd, POLLOUT, timeout_ms) <= 0;
+            if (!late && !getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &n) && !err) break;
+        }
+        close(fd);
+        fd = dial_failed(a, late ? 0 : err);
     }
     freeaddrinfo(list);
     if (fd >= 0 && type == SOCK_STREAM) setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
     return fd;
 }
+static struct sock *sock_new(int fd) {
+    struct sock *s = ow_rt_must(calloc(1, sizeof(*s)));
+    s->fd = fd; s->users = 1;
+    return s;
+}
 static void *sock_open(const char *host, int port, int type, int timeout_ms) {
+    snprintf(sock_reason, sizeof(sock_reason), "dial tcp: invalid address");
     if (!host || !*host || port < 1 || port > 65535) return NULL;
     char *name = ow_rt_must(strdup(host)); /* the OW string may go away while others run */
     ow_rt_leave();
     int fd = dial(name, port, type, timeout_ms > 0 ? timeout_ms : 10000);
     ow_rt_enter();
     free(name);
-    if (fd < 0) return NULL;
-    struct sock *s = ow_rt_must(calloc(1, sizeof(*s)));
-    s->fd = fd; s->users = 1;
-    return s;
+    return fd < 0 ? NULL : sock_new(fd);
 }
 static void sock_drop(struct sock *s) { if (!--s->users) { close(s->fd); free(s); } }
 void *ow_rt_tcp_connect(const char *host, int port, int timeout_ms) { return sock_open(host, port, SOCK_STREAM, timeout_ms); }
 void *ow_rt_udp_connect(const char *host, int port) { return sock_open(host, port, SOCK_DGRAM, 5000); }
+/* A listening socket: an empty host means every interface, port 0 picks a free one. */
+void *ow_rt_tcp_listen(const char *host, int port) {
+    int fd = port < 0 || port > 65535 ? -1 : listen_on(host, port);
+    return fd < 0 ? NULL : sock_new(fd);
+}
+int ow_rt_sock_port(void *h) { /* the local port */
+    struct sockaddr_storage me;
+    socklen_t n = sizeof(me);
+    if (!h || getsockname(((struct sock *)h)->fd, (struct sockaddr *)&me, &n)) return -1;
+    return ntohs(me.ss_family == AF_INET6 ? ((struct sockaddr_in6 *)&me)->sin6_port : ((struct sockaddr_in *)&me)->sin_port);
+}
+/* The next connection; NULL on timeout or when the listener was closed. */
+void *ow_rt_tcp_accept(void *h, double timeout_ms) {
+    struct sock *s = h;
+    if (!s || s->closed) return NULL;
+    s->users++;
+    ow_rt_leave();
+    int fd = wait_fd(s->fd, POLLIN, timeout_ms) > 0 ? accept4(s->fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK) : -1;
+    ow_rt_enter();
+    sock_drop(s);
+    return fd < 0 ? NULL : sock_new(fd);
+}
 int ow_rt_sock_send(void *h, void *blob) {
     struct sock *s = h;
     struct ow_blob *b = blob;
@@ -707,12 +774,13 @@ int ow_rt_sock_send(void *h, void *blob) {
     s->users++;
     ow_rt_leave();
     int rc = write_all(s->fd, b->data, b->len, 10000);
+    if (rc) sock_failed(s->fd, "write", errno == EAGAIN || errno == EWOULDBLOCK ? 0 : errno);
     ow_rt_enter();
     sock_drop(s);
     return rc;
 }
 /* exact 1: exactly max bytes; exact 0: whatever arrives first (one datagram for UDP).
- * NULL on timeout, error, or end of stream. */
+ * NULL on timeout, error, or end of stream: ow_rt_sock_error tells which. */
 void *ow_rt_sock_receive(void *h, int max, int exact, double timeout_ms) {
     struct sock *s = h;
     if (!s || s->closed || max <= 0 || max > 64 << 20) return NULL;
@@ -723,9 +791,11 @@ void *ow_rt_sock_receive(void *h, int max, int exact, double timeout_ms) {
     ow_rt_leave();
     while (!ok) {
         double left = until - ow_rt_now_ms();
-        if (wait_fd(s->fd, POLLIN, left > 0 ? left : 0) <= 0) break;
+        if (wait_fd(s->fd, POLLIN, left > 0 ? left : 0) <= 0) { sock_failed(s->fd, "read", 0); break; }
         ssize_t n = recv(s->fd, b->data + b->len, (size_t)max - b->len, 0);
         if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        if (n < 0) sock_failed(s->fd, "read", errno);
+        if (!n) snprintf(sock_reason, sizeof(sock_reason), b->len ? "unexpected EOF" : "EOF");
         if (n <= 0) break;
         b->len += (size_t)n;
         ok = !exact || b->len == (size_t)max;

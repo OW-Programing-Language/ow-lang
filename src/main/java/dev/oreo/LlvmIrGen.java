@@ -263,7 +263,7 @@ public class LlvmIrGen {
             body.append("  ret i32 0\n");
         }
         body.append("}\n\n");
-        return header.toString() + entryAllocs + body;
+        return header.toString() + entryAllocs + withReleases(body);
     }
 
     private String emitMain(List<Ast.GlobalDecl> globals, List<Ast.Stmt> mainBody) {
@@ -295,7 +295,7 @@ public class LlvmIrGen {
         releaseAllManagedLocals();
         body.append("  ret i32 0\n");
         body.append("}\n");
-        return header.toString() + entryAllocs + body;
+        return header.toString() + entryAllocs + withReleases(body);
     }
 
     private void genStmt(Ast.Stmt st) {
@@ -515,7 +515,9 @@ public class LlvmIrGen {
                 // Borrowed managed values are retained before local cleanup.
                 retainManaged(v);
             }
-            releaseAllManagedLocals();
+            // Filled in once the whole function is known: inside a loop, a
+            // local first set further down may already hold a value.
+            body.append(RELEASE_LOCALS);
             body.append("  ret ").append(v.type).append(" ")
                     .append(v.ref).append("\n");
             String dead = "after.return." + (labelId++);
@@ -1874,6 +1876,20 @@ public class LlvmIrGen {
         body.append("  ").append(old).append(" = load ").append(type)
                 .append(", ").append(type).append("* ").append(ptr).append("\n");
         releaseManaged(new Value(old, type));
+    }
+
+    /** Stands for the cleanup of every managed local before a return. */
+    private static final String RELEASE_LOCALS = "  ; release locals\n";
+
+    private String withReleases(StringBuilder code) {
+        StringBuilder out = new StringBuilder();
+        int from = 0;
+        for (int at; (at = code.indexOf(RELEASE_LOCALS, from)) >= 0; from = at + RELEASE_LOCALS.length()) {
+            body = new StringBuilder();
+            releaseAllManagedLocals();
+            out.append(code, from, at).append(body);
+        }
+        return out.append(code, from, code.length()).toString();
     }
 
     private void releaseAllManagedLocals() {

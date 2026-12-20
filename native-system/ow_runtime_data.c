@@ -395,10 +395,25 @@ static const char *map_case(const char *s, int upper) {
 }
 const char *ow_rt_text_lower(const char *s) { return map_case(s, 0); }
 const char *ow_rt_text_upper(const char *s) { return map_case(s, 1); }
-const char *ow_rt_text_trim(const char *s, const char *set) { /* set "" = whitespace */
-    s = S(s); if (!set || !*set) set = " \t\r\n\v\f";
-    size_t a = strspn(s, set), n = strlen(s);
-    while (n > a && strchr(set, s[n - 1])) n--;
+static size_t blank_size(const unsigned char *s, size_t n) { /* bytes of a Unicode blank at s, or 0 */
+    uint32_t v; int step = utf8_step(s, n, &v);
+    return step && (v == ' ' || (v >= 9 && v <= 13) || v == 0x85 || v == 0xa0 || v == 0x1680 || (v >= 0x2000 && v <= 0x200a) ||
+        v == 0x2028 || v == 0x2029 || v == 0x202f || v == 0x205f || v == 0x3000) ? (size_t)step : 0;
+}
+const char *ow_rt_text_trim(const char *s, const char *set) { /* set "" = blanks, as Go's TrimSpace */
+    s = S(s); size_t a = 0, n = strlen(s);
+    if (set && *set) {
+        a = strspn(s, set);
+        while (n > a && strchr(set, s[n - 1])) n--;
+        return ow_rt_textn(s + a, n - a);
+    }
+    for (size_t step; (step = blank_size((const unsigned char *)s + a, n - a)); a += step) {}
+    while (n > a) {
+        size_t last = n - 1;
+        while (last > a && (s[last] & 0xc0) == 0x80) last--;
+        if (blank_size((const unsigned char *)s + last, n - last) != n - last) break;
+        n = last;
+    }
     return ow_rt_textn(s + a, n - a);
 }
 const char *ow_rt_text_replace(const char *s, const char *from, const char *to) {
@@ -511,6 +526,12 @@ static pcre2_code *re_get(const char *pattern) {
     return c;
 }
 int ow_rt_re_valid(const char *pattern) { return pattern && re_get(pattern) != NULL; }
+/* Compiled patterns have a small stack: a long repetition overflows it. Match
+ * such texts again without it, or a padded text would count as "no match". */
+static int re_match(pcre2_code *c, const char *text, size_t n, size_t at, pcre2_match_data *m) {
+    int rc = pcre2_match(c, (PCRE2_SPTR)text, n, at, 0, m, NULL);
+    return rc == PCRE2_ERROR_JIT_STACKLIMIT ? pcre2_match(c, (PCRE2_SPTR)text, n, at, PCRE2_NO_JIT, m, NULL) : rc;
+}
 /* Array of matches; each match is [whole, group1, ...] with "" for unset groups. */
 void *ow_rt_re_find(const char *pattern, const char *text, int limit) {
     struct json_object *out = ow_rt_json(json_object_new_array());
@@ -520,7 +541,7 @@ void *ow_rt_re_find(const char *pattern, const char *text, int limit) {
     uint32_t groups; pcre2_pattern_info(c, PCRE2_INFO_CAPTURECOUNT, &groups);
     size_t n = strlen(text), at = 0; int found = 0;
     while (at <= n && (limit <= 0 || found < limit)) {
-        int rc = pcre2_match(c, (PCRE2_SPTR)text, n, at, 0, m, NULL);
+        int rc = re_match(c, text, n, at, m);
         if (rc < 0) break;
         PCRE2_SIZE *o = pcre2_get_ovector_pointer(m);
         struct json_object *hit = json_object_new_array();
@@ -542,12 +563,14 @@ const char *ow_rt_re_replace(const char *pattern, const char *text, const char *
     pcre2_code *c = pattern && text && with ? re_get(pattern) : NULL;
     if (!c) return text;
     PCRE2_SIZE n = strlen(text) * 2 + strlen(with) + 256;
+    uint32_t interpret = 0;
     for (;;) {
         char *buf = ow_rt_must(malloc(n + 1)); PCRE2_SIZE got = n;
         int rc = pcre2_substitute(c, (PCRE2_SPTR)text, PCRE2_ZERO_TERMINATED, 0,
-            PCRE2_SUBSTITUTE_GLOBAL | PCRE2_SUBSTITUTE_OVERFLOW_LENGTH | PCRE2_SUBSTITUTE_UNSET_EMPTY, NULL, NULL,
+            PCRE2_SUBSTITUTE_GLOBAL | PCRE2_SUBSTITUTE_OVERFLOW_LENGTH | PCRE2_SUBSTITUTE_UNSET_EMPTY | interpret, NULL, NULL,
             (PCRE2_SPTR)with, PCRE2_ZERO_TERMINATED, (PCRE2_UCHAR *)buf, &got);
         if (rc == PCRE2_ERROR_NOMEMORY && got > n) { free(buf); n = got; continue; }
+        if (rc == PCRE2_ERROR_JIT_STACKLIMIT && !interpret) { free(buf); interpret = PCRE2_NO_JIT; continue; }
         if (rc < 0) { free(buf); return text; }
         return ow_rt_text(buf);
     }

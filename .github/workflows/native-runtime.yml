@@ -24,10 +24,38 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git maven openjdk-21-jdk-headless clang libclang-rt-dev pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev libpcre2-dev
       - uses: actions/checkout@v4
       - run: mvn -B -ntp -DskipTests package
-      - run: |
+      - shell: bash
+        run: |
           java -jar target/OwIDE.jar llvm native-system/runtime_smoke.ow /tmp/runtime.ll
           clang -std=gnu11 -g -O1 -Wall -Wextra -Werror -Wno-override-module -fsanitize=${{ matrix.sanitizer }} /tmp/runtime.ll \
-            native-system/ow_runtime*.c native-system/ow_system*.c \
+            native-system/ow_runtime{,_data,_net}.c native-system/ow_system*.c \
             $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8) -lm -lpthread -o /tmp/runtime
           cd "$(mktemp -d)"
           timeout 120 /tmp/runtime
+  # The optional parts run against real servers.
+  optional:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --security-opt seccomp=unconfined
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [amqp, mongo]
+        sanitizer: ['address,undefined', 'thread']
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gnupg maven openjdk-21-jdk-headless clang libclang-rt-dev pkg-config openssl socat libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev libpcre2-dev
+      - if: matrix.part == 'amqp'
+        run: apt-get install -y --no-install-recommends librabbitmq-dev rabbitmq-server
+      - if: matrix.part == 'mongo'
+        # Debian has the client library but no server.
+        run: |
+          curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor -o /usr/share/keyrings/mongodb.gpg
+          echo "deb [signed-by=/usr/share/keyrings/mongodb.gpg] https://repo.mongodb.org/apt/debian bookworm/mongodb-org/8.0 main" > /etc/apt/sources.list.d/mongodb.list
+          apt-get update
+          apt-get install -y --no-install-recommends libmongoc-dev mongodb-org-server
+      - uses: actions/checkout@v4
+      - run: mvn -B -ntp -DskipTests package
+      - run: bash native-system/optional_smoke.sh ${{ matrix.part }} ${{ matrix.sanitizer }}

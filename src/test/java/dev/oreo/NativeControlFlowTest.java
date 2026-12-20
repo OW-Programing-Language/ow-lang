@@ -44,6 +44,15 @@ public class NativeControlFlowTest {
         assertTrue(ll.contains("%t1.v = alloca i32"));
     }
 
+    @Test public void anEarlyReturnReleasesLocalsSetFurtherDownTheLoop() {
+        String ll = ir("fn f(n int) -> int:\n  set i: 0\n  while: i < n\n    if: i == 2\n      return: i\n"
+                + "    set late: \"a\" + i\n    set i: i + 1\n  return: 0\nmain:\n  print: f(3)\n");
+        String f = ll.substring(ll.indexOf("define i32 @f("), ll.indexOf("define i32 @main("));
+        String beforeFirstReturn = f.substring(0, f.indexOf("  ret i32"));
+        assertTrue(beforeFirstReturn.contains("load %ow.string, %ow.string* %late"));
+        assertFalse(ll.contains("release locals"));
+    }
+
     @Test public void branchesMayAllReturnText() {
         String body = "fn name(n int) -> string:\n  switch: n\n    case 1:\n      return: \"one\"\n    default:\n"
                 + "      if: n > 1\n        return: \"many\"\n      else:\n        return: \"none\"\nmain:\n  print: name(1) + name(5) + name(0)\n";
