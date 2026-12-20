@@ -6,6 +6,7 @@ extern fn ow_rt_amqp_connect(url string, timeout_ms int) -> ptr
 extern fn ow_rt_amqp_reconnect(handle ptr) -> int
 extern fn ow_rt_amqp_connected(handle ptr) -> int
 extern fn ow_rt_amqp_error(handle ptr) -> ptr
+extern fn ow_rt_amqp_shutdown(handle ptr) -> int
 extern fn ow_rt_amqp_close(handle ptr) -> int
 extern fn ow_rt_amqp_exchange(handle ptr, name string, kind string, flags string) -> int
 extern fn ow_rt_amqp_queue(handle ptr, name string, flags string) -> ptr
@@ -28,6 +29,9 @@ fn amqp_connected(handle ptr) -> int:
 # Why the connection failed; native_null() asks about this task's last amqp_connect.
 fn amqp_error(handle ptr) -> string:
   return: system_text(ow_rt_amqp_error(handle))
+# Ends the connection but keeps the handle, which other tasks may still hold.
+fn amqp_shutdown(handle ptr) -> int:
+  return: ow_rt_amqp_shutdown(handle)
 fn amqp_close(handle ptr) -> int:
   return: ow_rt_amqp_close(handle)
 fn amqp_exchange(handle ptr, name string, kind string, flags string) -> int:

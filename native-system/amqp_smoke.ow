@@ -88,7 +88,7 @@ fn test_lost_connection(server string, login string) -> int:
 
 fn closer(unused int) -> int:
   call: task_sleep(300.0)
-  return: amqp_close(shared_link)
+  return: amqp_shutdown(shared_link)
 
 global shared_link ptr: native_null()
 
@@ -98,8 +98,9 @@ fn test_clean_stop(url string) -> int:
   call: amqp_consume(shared_link, queue, 1, 0)
   call: ow_rt_spawn(native_callback("closer"), "")
   set before: time_now()
-  call: check(amqp_receive(shared_link, 10000.0) == -1 and time_now() - before < 3.0, "close wakes the receiver")
-  return: 0
+  call: check(amqp_receive(shared_link, 10000.0) == -1 and time_now() - before < 3.0, "shutdown wakes the receiver")
+  call: check(amqp_publish_text(shared_link, "", "x", "late") != 0 and amqp_reconnect(shared_link) != 0, "shutdown is final")
+  return: amqp_close(shared_link)
 
 main:
   call: runtime_start()

@@ -355,12 +355,7 @@ const char *ow_rt_amqp_error(void *h) {
     end(c);
     return ow_rt_textn(why, strlen(why));
 }
-/* Says goodbye to the server and frees the handle. A task waiting on it gets -1. */
-int ow_rt_amqp_close(void *h) {
-    struct amqp *c = h;
-    if (!c) return 0;
-    ow_rt_leave();
-    pthread_mutex_lock(&c->lock);
+static void goodbye(struct amqp *c) {
     c->closed = 1;
     if (c->link) {
         struct timeval t = to_timeval(2000);
@@ -370,6 +365,24 @@ int ow_rt_amqp_close(void *h) {
         disconnect(c, "closed");
     }
     pthread_cond_broadcast(&c->changed);
+}
+/* Says goodbye to the server for good: a waiting task gets -1 and later calls fail, but
+ * the handle stays valid until ow_rt_amqp_close. For handles that several tasks use. */
+int ow_rt_amqp_shutdown(void *h) {
+    struct amqp *c = h;
+    if (!c) return 0;
+    begin(c);
+    goodbye(c);
+    end(c);
+    return 0;
+}
+/* The same, and frees the handle. */
+int ow_rt_amqp_close(void *h) {
+    struct amqp *c = h;
+    if (!c) return 0;
+    ow_rt_leave();
+    pthread_mutex_lock(&c->lock);
+    goodbye(c);
     drop(c);
     ow_rt_enter();
     return 0;

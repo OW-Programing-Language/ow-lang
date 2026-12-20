@@ -98,6 +98,8 @@ while: amqp_receive(link, -1.0) == 1
 - When the connection is lost, or the server refuses a request, calls fail and
   `amqp_receive` returns -1. `amqp_error` tells why. `amqp_reconnect` connects the
   same handle again; declare queues and consumers again after it.
+- `amqp_shutdown` ends a connection that other tasks may still hold; `amqp_close`
+  also frees the handle.
 - With `auto_ack` 1 messages wait in memory until received. Use 0 with a `prefetch`
   and `amqp_ack` when none may be lost or when they arrive faster than you handle them.
 - `amqps` verifies the certificate; `?cacertfile=` names a private authority,
