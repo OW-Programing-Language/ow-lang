@@ -10,6 +10,7 @@
 #include <openssl/rand.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -82,7 +83,7 @@ char *ow_rt_textn(const char *src, size_t n) {
 struct task { int (*body)(int); char *payload; };
 static __thread char *task_payload;
 static int live_tasks;
-static volatile sig_atomic_t stop_flag;
+static atomic_int stop_flag; /* set in the signal handler, read by every thread */
 
 static void *task_main(void *arg) {
     struct task t = *(struct task *)arg;
