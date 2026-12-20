@@ -21,7 +21,7 @@ jobs:
     steps:
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git maven openjdk-21-jdk-headless clang libclang-rt-dev pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev libpcre2-dev
+          apt-get install -y --no-install-recommends ca-certificates git maven openjdk-21-jdk-headless clang libclang-rt-dev pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev libpcre2-dev libsodium-dev
       - uses: actions/checkout@v4
       - run: mvn -B -ntp -DskipTests package
       - run: |
@@ -31,3 +31,10 @@ jobs:
             $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8) -lm -lpthread -o /tmp/runtime
           cd "$(mktemp -d)"
           timeout 120 /tmp/runtime
+      - run: |
+          java -jar target/OwIDE.jar llvm native-system/voice_smoke.ow /tmp/voice.ll
+          clang -std=gnu11 -g -O1 -Wall -Wextra -Werror -Wno-override-module -DOW_VOICE -DOW_VOICE_PEER -fsanitize=${{ matrix.sanitizer }} /tmp/voice.ll \
+            native-system/ow_runtime*.c native-system/ow_system*.c \
+            $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8 libsodium) -lm -lpthread -o /tmp/voice
+          cd "$(mktemp -d)"
+          timeout 120 /tmp/voice

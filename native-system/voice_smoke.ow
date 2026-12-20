@@ -1,0 +1,175 @@
+import "VoicePeer.ow"
+
+# Sends audio through both encryption modes and DAVE to a peer in this process.
+global failures int: 0
+global peer ptr: native_null()
+
+fn check(ok int, what string) -> int:
+  if: not ok
+    print: "FAIL " + what
+    set failures: failures + 1
+  return: ok
+
+fn packets(name string, count int) -> int:
+  set i: 0
+  while: i < count
+    set packet: blob_text("opus packet ")
+    call: blob_append_int(packet, i, 4, 1)
+    call: voice_send(name, packet)
+    set i: i + 1
+  return: 0
+
+fn wait_idle(name string) -> int:
+  set until: time_now() + 10.0
+  while: not voice_idle(name) and time_now() < until
+    call: task_sleep(5.0)
+  call: task_sleep(50.0)
+  return: check(voice_idle(name), "sender finishes")
+
+fn expect(report ptr, key string, value int) -> int:
+  return: check(json_number(report, key) == value, key + " should be " + value + ": " + json_write(report, 0))
+
+# Keeps the gate busy: the sender must not need it.
+fn hog(unused int) -> int:
+  set until: time_now() + 1.2
+  set n: 0
+  while: time_now() < until
+    set n: n + 1
+  return: 0
+
+fn exchange(name string, kind string) -> int:
+  set key: blob_random(32)
+  call: voice_peer_clear(peer)
+  call: check(voice_open(name, "127.0.0.1", voice_peer_port(peer), "3000000001") == 0, "open")
+  set address: voice_discover(name, 3000.0)
+  call: check(regex_test("^127\\.0\\.0\\.1 [1-9]\\d+$", address), "discovery: " + address)
+  call: check(voice_key(name, "unknown", key) == -1, "unknown mode")
+  call: voice_peer_key(peer, kind, key)
+  call: check(voice_key(name, kind, key) == 0, "key")
+  call: packets(name, 60)
+  call: ow_rt_spawn(native_callback("hog"), "")
+  call: wait_idle(name)
+  set report: voice_peer_report(peer)
+  call: expect(report, "frames", 60)
+  call: expect(report, "silence", 5)
+  call: expect(report, "bad", 0)
+  call: expect(report, "gaps", 0)
+  call: expect(report, "reused", 0)
+  call: expect(report, "encrypted", 0)
+  set pace: json_number(report, "interval_us")
+  call: check(pace > 19500 and pace < 20500, "20 ms pace: " + json_write(report, 0))
+  return: 0
+
+fn test_dave(name string) -> int:
+  call: voice_peer_clear(peer)
+  call: check(voice_dave_package("nobody", "1") == native_null(), "package without connection")
+  call: check(voice_dave_welcome(name, "1234567890123456789", blob_text("x")) != "", "welcome before package")
+  set package: voice_dave_package(name, "1234567890123456789")
+  call: check(voice_peer_welcome(peer, "1234567890123456788", package) == native_null(), "package of someone else")
+  set welcome: voice_peer_welcome(peer, "1234567890123456789", package)
+  call: check(welcome != native_null(), "peer accepts the key package")
+  # Damaged and foreign messages leave the connection as it was.
+  set cut: 0
+  while: cut < blob_size(welcome)
+    call: check(voice_dave_welcome(name, "1234567890123456789", blob_slice(welcome, 0, cut)) != "", "cut welcome " + cut)
+    set cut: cut + 7
+  call: check(not voice_dave_active(name), "not encrypted yet")
+  call: check(voice_dave_welcome(name, "1234567890123456789", welcome) == "", "welcome")
+  call: check(voice_dave_active(name), "encrypted")
+  call: packets(name, 20)
+  call: wait_idle(name)
+  # The same Welcome again keeps the nonce counter going.
+  call: check(voice_dave_welcome(name, "1234567890123456789", welcome) == "", "welcome again")
+  call: packets(name, 5)
+  call: wait_idle(name)
+  set report: voice_peer_report(peer)
+  call: expect(report, "encrypted", 25)
+  call: expect(report, "plain", 0)
+  call: expect(report, "bad", 0)
+  call: expect(report, "reused", 0)
+  # A second group replaces the keys.
+  call: voice_peer_clear(peer)
+  set package: voice_dave_package(name, "1234567890123456789")
+  call: check(voice_dave_welcome(name, "1234567890123456789", welcome) != "", "old welcome after a new package")
+  set welcome: voice_peer_welcome(peer, "1234567890123456789", package)
+  call: check(voice_dave_welcome(name, "1234567890123456789", welcome) == "", "second group")
+  call: packets(name, 5)
+  call: wait_idle(name)
+  call: voice_dave_off(name)
+  call: packets(name, 3)
+  call: wait_idle(name)
+  set report: voice_peer_report(peer)
+  call: expect(report, "encrypted", 5)
+  call: expect(report, "plain", 3)
+  return: expect(report, "bad", 0)
+
+fn test_control(name string) -> int:
+  call: voice_peer_clear(peer)
+  call: packets(name, 10)
+  call: voice_pause(name, 1)
+  call: task_sleep(300.0)
+  set held: voice_queued(name)
+  call: check(held > 7, "pause holds audio: " + held)
+  call: voice_pause(name, 0)
+  call: wait_idle(name)
+  call: expect(voice_peer_report(peer), "frames", 10)
+  call: packets(name, 100)
+  call: task_sleep(100.0)
+  call: voice_clear(name)
+  call: wait_idle(name)
+  set report: voice_peer_report(peer)
+  call: check(json_number(report, "frames") < 25, "clear drops audio")
+  # Moving to a new server keeps what waits, and never repeats a nonce.
+  call: voice_peer_clear(peer)
+  call: packets(name, 10)
+  set key: blob_random(32)
+  call: voice_open(name, "127.0.0.1", voice_peer_port(peer), "7")
+  call: voice_discover(name, 3000.0)
+  call: voice_peer_key(peer, "aead_aes256_gcm_rtpsize", key)
+  call: voice_key(name, "aead_aes256_gcm_rtpsize", key)
+  call: wait_idle(name)
+  set report: voice_peer_report(peer)
+  call: check(json_number(report, "frames") >= 9, "audio survives a move")
+  call: expect(report, "bad", 0)
+  call: check(voice_feed(name, blob_text("not an Ogg stream, but long enough to look at")) == 0, "junk before a page is skipped")
+  call: voice_clear(name)
+  set page: blob_text("OggS")
+  call: blob_append(page, blob_random(60))
+  set i: 0
+  while: i < 300
+    call: blob_append_text(page, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+    set i: i + 1
+  call: check(voice_feed(name, page) == -1, "damaged page")
+  return: 0
+
+# The real thing: an encoder's output, split at awkward places.
+fn test_ogg(name string) -> int:
+  if: program_find("ffmpeg") == ""
+    return: 0
+  call: voice_clear(name)
+  call: voice_peer_clear(peer)
+  set proc: proc_spawn(json_parse("[\"ffmpeg\",\"-loglevel\",\"error\",\"-f\",\"lavfi\",\"-i\",\"sine=duration=1\",\"-c:a\",\"libopus\",\"-ar\",\"48000\",\"-ac\",\"2\",\"-frame_duration\",\"20\",\"-f\",\"ogg\",\"pipe:1\"]"), 0, 2)
+  while: true
+    set part: proc_read(proc, 97, 10000.0)
+    if: blob_size(part) == 0
+      break
+    call: check(voice_feed(name, part) >= 0, "ogg pages")
+  call: check(proc_errors(proc) == "" and proc_close(proc) == 0, "ffmpeg")
+  call: wait_idle(name)
+  set report: voice_peer_report(peer)
+  return: check(json_number(report, "frames") >= 50 and json_number(report, "frames") <= 52, "packets of one second: " + json_write(report, 0))
+
+main:
+  call: runtime_start()
+  set peer: voice_peer_listen(0)
+  call: check(voice_queued("a") == -1 and voice_idle("a") and voice_clear("a") == -1, "no connection")
+  call: exchange("a", "aead_xchacha20_poly1305_rtpsize")
+  call: exchange("b", "aead_aes256_gcm_rtpsize")
+  call: test_dave("b")
+  call: test_control("b")
+  call: test_ogg("b")
+  call: check(voice_close("a") == 0 and voice_close("b") == 0 and voice_close("b") == -1, "close")
+  if: failures > 0
+    call: process_exit(1)
+  print: "OW_VOICE_PASS"
+  call: process_exit(0)

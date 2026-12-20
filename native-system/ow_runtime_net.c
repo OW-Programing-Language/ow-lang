@@ -230,9 +230,20 @@ struct ws {
     int fd, users, closed, code, done, binary;
     struct ow_blob *in;  /* message being assembled, then the last message */
     struct ow_blob *raw; /* server side: undecoded bytes */
+    char reason[128];    /* text of the close frame */
+    struct ws *next;     /* sockets with a name */
+    char *name;
 };
+static struct ws *named;
+static void ws_unname(struct ws *w) {
+    struct ws **at = &named;
+    while (*at && *at != w) at = &(*at)->next;
+    if (*at) *at = w->next;
+    free(w->name); w->name = NULL;
+}
 static void ws_drop(struct ws *w) {
     if (--w->users) return;
+    ws_unname(w);
     if (w->curl) curl_easy_cleanup(w->curl);
     else if (w->fd >= 0) close(w->fd);
     raw_free(w->in); raw_free(w->raw); free(w);
@@ -303,6 +314,7 @@ int ow_rt_ws_send_blob(void *h, void *blob) {
 }
 static int ws_fail(struct ws *w, int code) { w->closed = 1; w->code = code; return -1; }
 static int ws_closed(struct ws *w, const unsigned char *p, size_t n) {
+    if (n > 2) memcpy(w->reason, p + 2, n - 2 < sizeof(w->reason) ? n - 2 : sizeof(w->reason) - 1);
     return ws_fail(w, n >= 2 ? p[0] << 8 | p[1] : 1005);
 }
 /* One step: 1 message ready, 0 would block, -1 closed, 2 progress. */
@@ -385,17 +397,40 @@ const char *ow_rt_ws_text(void *h) {
 }
 void *ow_rt_ws_blob(void *h) { struct ws *w = h; return blob_copy(w && w->done ? w->in : NULL); }
 int ow_rt_ws_code(void *h) { return h ? ((struct ws *)h)->code : 1006; }
-/* Sends a close frame. A task waiting on the socket returns -1. */
-int ow_rt_ws_shutdown(void *h, int code) {
+const char *ow_rt_ws_reason(void *h) { /* text the other side closed with */
+    struct ws *w = h;
+    return w ? ow_rt_text(ow_rt_utf8(w->reason, strlen(w->reason))) : NULL;
+}
+/* Lets other tasks reach an open socket. A name belongs to the socket that took it last. */
+int ow_rt_ws_name(void *h, const char *name) {
+    struct ws *w = h;
+    if (!w || !name) return -1;
+    for (struct ws *o = named; o; o = o->next) if (!strcmp(o->name, name)) { ws_unname(o); break; }
+    if (w->name) ws_unname(w);
+    w->name = ow_rt_must(strdup(name));
+    w->next = named; named = w;
+    return 0;
+}
+/* NULL when no open socket has the name. Use the result before the next waiting call. */
+void *ow_rt_ws_named(const char *name) {
+    struct ws *w = named;
+    while (w && name && strcmp(w->name, name)) w = w->next;
+    return w && name && !w->closed ? w : NULL;
+}
+/* Sends a close frame with a short explanation. A task waiting on the socket returns -1. */
+int ow_rt_ws_refuse(void *h, int code, const char *reason) {
     struct ws *w = h;
     if (!w || w->closed) return 0;
-    unsigned char body[2] = { (unsigned char)(code >> 8), (unsigned char)code };
-    size_t sent, n = code ? 2 : 0;
-    if (!w->curl) ws_frame(w, 8, body, n);
-    else curl_ws_send(w->curl, body, n, &sent, 0, CURLWS_CLOSE);
+    unsigned char body[125] = { (unsigned char)(code >> 8), (unsigned char)code };
+    size_t sent, n = code ? 2 : 0, text = n && reason ? strlen(reason) : 0;
+    if (text > sizeof(body) - 2) text = sizeof(body) - 2;
+    if (text) memcpy(body + 2, reason, text);
+    if (!w->curl) ws_frame(w, 8, body, n + text);
+    else curl_ws_send(w->curl, body, n + text, &sent, 0, CURLWS_CLOSE);
     w->closed = 1;
     return 0;
 }
+int ow_rt_ws_shutdown(void *h, int code) { return ow_rt_ws_refuse(h, code, NULL); }
 /* Frees the handle; it must not be used afterwards. */
 int ow_rt_ws_close(void *h, int code) {
     if (h) { ow_rt_ws_shutdown(h, code); ws_drop(h); }

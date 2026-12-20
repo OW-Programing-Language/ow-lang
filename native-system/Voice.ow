@@ -1,0 +1,67 @@
+import "Runtime.ow"
+
+# Optional: sends Opus audio to a Discord voice server. Build with -DOW_VOICE and
+# link libsodium (OpenSSL 3.2 or newer). See docs/native-runtime.md.
+#
+# A connection has a name of your choice. Packets leave every 20 ms from a thread
+# of their own, whatever the program is doing. Functions return -1 (or 0 for
+# voice_idle's "still busy") as documented in ow_runtime_voice.c.
+
+extern fn ow_rt_voice_open(name string, host string, port int, ssrc string) -> int
+extern fn ow_rt_voice_discover(name string, timeout_ms float) -> ptr
+extern fn ow_rt_voice_key(name string, kind string, key ptr) -> int
+extern fn ow_rt_voice_close(name string) -> int
+extern fn ow_rt_voice_send(name string, packet ptr) -> int
+extern fn ow_rt_voice_feed(name string, stream ptr) -> int
+extern fn ow_rt_voice_queued(name string) -> int
+extern fn ow_rt_voice_sent(name string) -> int
+extern fn ow_rt_voice_idle(name string) -> int
+extern fn ow_rt_voice_failures(name string) -> int
+extern fn ow_rt_voice_clear(name string) -> int
+extern fn ow_rt_voice_pause(name string, paused int) -> int
+extern fn ow_rt_voice_dave_package(name string, user string) -> ptr
+extern fn ow_rt_voice_dave_welcome(name string, user string, welcome ptr) -> ptr
+extern fn ow_rt_voice_dave_off(name string) -> int
+extern fn ow_rt_voice_dave_active(name string) -> int
+
+# Connects, or moves the name to another server: queued audio then continues there.
+fn voice_open(name string, host string, port int, ssrc string) -> int:
+  return: ow_rt_voice_open(name, host, port, ssrc)
+# This machine's public address as the server sees it: "ip port", "" on timeout.
+fn voice_discover(name string, timeout_ms float) -> string:
+  return: system_text(ow_rt_voice_discover(name, timeout_ms))
+# kind: aead_aes256_gcm_rtpsize or aead_xchacha20_poly1305_rtpsize. Audio starts to flow.
+fn voice_key(name string, kind string, key ptr) -> int:
+  return: ow_rt_voice_key(name, kind, key)
+fn voice_close(name string) -> int:
+  return: ow_rt_voice_close(name)
+# One Opus packet of 20 ms.
+fn voice_send(name string, packet ptr) -> int:
+  return: ow_rt_voice_send(name, packet)
+# Bytes of an Ogg Opus stream. Returns the packets waiting, -1 when the stream is damaged.
+fn voice_feed(name string, stream ptr) -> int:
+  return: ow_rt_voice_feed(name, stream)
+fn voice_queued(name string) -> int:
+  return: ow_rt_voice_queued(name)
+fn voice_sent(name string) -> int:
+  return: ow_rt_voice_sent(name)
+# 1 once every packet and the closing silence went out.
+fn voice_idle(name string) -> int:
+  return: ow_rt_voice_idle(name)
+fn voice_failures(name string) -> int:
+  return: ow_rt_voice_failures(name)
+fn voice_clear(name string) -> int:
+  return: ow_rt_voice_clear(name)
+fn voice_pause(name string, paused int) -> int:
+  return: ow_rt_voice_pause(name, paused)
+
+# End-to-end encryption (DAVE): hand out a key package, then join with the Welcome.
+fn voice_dave_package(name string, user string) -> ptr:
+  return: ow_rt_voice_dave_package(name, user)
+# Returns "" or what went wrong.
+fn voice_dave_welcome(name string, user string, welcome ptr) -> string:
+  return: system_text(ow_rt_voice_dave_welcome(name, user, welcome))
+fn voice_dave_off(name string) -> int:
+  return: ow_rt_voice_dave_off(name)
+fn voice_dave_active(name string) -> int:
+  return: ow_rt_voice_dave_active(name)

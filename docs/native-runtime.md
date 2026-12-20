@@ -38,9 +38,31 @@ clang -O2 main.ll native-system/ow_runtime*.c native-system/ow_system*.c \
   pops, process reads. Code between two such calls is atomic, so globals need no
   locks. A value read before a waiting call may be out of date after it.
 - WebSocket sends do not yield, so two tasks can send on one socket. Only one
-  task may receive on it.
+  task may receive on it. `ws_name(socket, "x")` lets other tasks find it with
+  `ws_named("x")` until it is closed.
 - `queue_push`/`queue_pop` pass text between tasks and wake the waiter.
 - SIGINT and SIGTERM set `runtime_stopping()`; the program decides how to stop.
+
+## Voice (optional)
+
+`native-system/Voice.ow` sends Opus audio over encrypted RTP as Discord's voice
+servers expect it: address discovery, `aead_aes256_gcm_rtpsize` and
+`aead_xchacha20_poly1305_rtpsize`, and the DAVE end-to-end encryption of a
+member that joins by invitation. A thread of its own sends one packet every
+20 ms, so busy OW code does not disturb the sound.
+
+Programs that import it need more flags; without them `ow_runtime_voice.c` is
+empty and needs no library:
+
+```sh
+clang ... -DOW_VOICE $(pkg-config --cflags --libs libsodium)
+```
+
+`voice_feed` takes Ogg Opus in pieces of any size, for example from
+`ffmpeg -c:a libopus -frame_duration 20 -f ogg pipe:1`. DAVE here trusts the
+voice gateway: it does not check the identity of the other members.
+
+`VoicePeer.ow` (`-DOW_VOICE_PEER`) is the receiving side, for tests only.
 
 ## Who frees what
 
@@ -63,11 +85,11 @@ current task and are freed when it ends. Never free them yourself.
 | HTTP server | one request per connection, 64 KiB of headers, 10 s to send the request, 128 at a time; chunked bodies are refused; TLS belongs in a reverse proxy |
 | WebSocket | whole messages up to 64 MiB; the client needs a libcurl built with WebSocket support (Debian 13 has it) |
 | Regular expressions | PCRE2 with its default backtracking limit; an expression that hits it counts as no match |
-| Processes | arguments are passed directly, never through a shell |
+| Processes | arguments are passed directly, never through a shell; stderr is dropped (0), merged into the output (1) or kept for `proc_errors` (2) |
 | Files | writes replace the file in one step, so a crash cannot truncate it |
 
 Text is UTF-8 without NUL; use blobs for other bytes. Failures return `""`,
 `-1`, status `0` or `native_null()`, never an exception.
 
-`native-system/runtime_smoke.ow` tests all of this against itself and runs in CI
+`native-system/runtime_smoke.ow` and `voice_smoke.ow` test all of this and run in CI
 under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer.

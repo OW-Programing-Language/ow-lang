@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -427,24 +428,41 @@ void *ow_rt_list(const char *path) {
 }
 
 /* ---- child processes: argv only, never a shell ---- */
-struct proc { pid_t pid; int in, out, status, reaped; };
-static void proc_free(struct proc *p) { if (p->in >= 0) close(p->in); if (p->out >= 0) close(p->out); free(p); }
-/* stdin: 1 keeps a pipe for ow_rt_proc_write, 0 uses /dev/null. stderr: 1 merges into stdout. */
+/* Where a program is found, as a shell would: in PATH unless the name has a slash. NULL when missing. */
+const char *ow_rt_program_find(const char *name) {
+    const char *path = getenv("PATH");
+    struct stat s;
+    if (!name || !*name) return NULL;
+    if (strchr(name, '/')) path = "";
+    for (const char *at = path ? path : "/usr/bin:/bin"; at;) {
+        const char *end = strchr(at, ':');
+        char *full = NULL;
+        if (asprintf(&full, "%.*s%s%s", (int)(end ? end - at : (long)strlen(at)), at, *at && *at != ':' ? "/" : "", name) < 0) ow_rt_must(NULL);
+        if (!stat(full, &s) && S_ISREG(s.st_mode) && !access(full, X_OK)) return ow_rt_text(full);
+        free(full);
+        at = end ? end + 1 : NULL;
+    }
+    return NULL;
+}
+struct proc { pid_t pid; int in, out, errors, status, reaped; };
+static void proc_free(struct proc *p) { if (p->in >= 0) close(p->in); if (p->out >= 0) close(p->out); if (p->errors >= 0) close(p->errors); free(p); }
+/* stdin: 1 keeps a pipe for ow_rt_proc_write, 0 uses /dev/null. stderr: 0 drops it,
+ * 1 merges it into stdout, 2 keeps it for ow_rt_proc_errors. */
 void *ow_rt_proc_spawn(void *argv_json, int with_stdin, int merge_stderr) {
     struct json_object *a = argv_json;
     if (!a || !json_object_is_type(a, json_type_array) || !json_object_array_length(a)) return NULL;
     size_t n = json_object_array_length(a);
     char **argv = ow_rt_must(calloc(n + 1, sizeof(*argv)));
     for (size_t i = 0; i < n; i++) argv[i] = (char *)json_object_get_string(json_object_array_get_idx(a, i));
-    int out[2] = {-1, -1}, in[2] = {-1, -1};
+    int out[2] = {-1, -1}, in[2] = {-1, -1}, errors = -1;
     struct proc *p = NULL;
-    if (pipe2(out, O_CLOEXEC) || (with_stdin && pipe2(in, O_CLOEXEC))) goto done;
+    if ((merge_stderr == 2 && (errors = memfd_create("stderr", MFD_CLOEXEC)) < 0) || pipe2(out, O_CLOEXEC) || (with_stdin && pipe2(in, O_CLOEXEC))) goto done;
     posix_spawn_file_actions_t fa; posix_spawnattr_t at; sigset_t none, defaults; pid_t pid;
     posix_spawn_file_actions_init(&fa);
     if (with_stdin) posix_spawn_file_actions_adddup2(&fa, in[0], 0);
     else posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    if (merge_stderr) posix_spawn_file_actions_adddup2(&fa, 1, 2);
+    if (merge_stderr) posix_spawn_file_actions_adddup2(&fa, merge_stderr == 2 ? errors : 1, 2);
     else posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
     sigemptyset(&none); sigemptyset(&defaults); sigaddset(&defaults, SIGPIPE);
     posix_spawnattr_init(&at);
@@ -455,13 +473,14 @@ void *ow_rt_proc_spawn(void *argv_json, int with_stdin, int merge_stderr) {
     posix_spawn_file_actions_destroy(&fa); posix_spawnattr_destroy(&at);
     if (!rc) {
         p = ow_rt_must(calloc(1, sizeof(*p)));
-        p->pid = pid; p->out = out[0]; p->in = in[1]; out[0] = in[1] = -1;
+        p->pid = pid; p->out = out[0]; p->in = in[1]; p->errors = errors; out[0] = in[1] = errors = -1;
     }
 done:
     if (out[0] >= 0) close(out[0]);
     if (out[1] >= 0) close(out[1]);
     if (in[0] >= 0) close(in[0]);
     if (in[1] >= 0) close(in[1]);
+    if (errors >= 0) close(errors);
     free(argv);
     return p;
 }
@@ -496,14 +515,36 @@ int ow_rt_proc_write(void *h, void *blob) {
 }
 int ow_rt_proc_close_stdin(void *h) { struct proc *p = h; if (p && p->in >= 0) { close(p->in); p->in = -1; } return 0; }
 int ow_rt_proc_kill(void *h) { struct proc *p = h; return p && !p->reaped ? kill(p->pid, SIGKILL) : -1; }
+static int proc_wait(struct proc *p) { /* caller has left the gate */
+    int st = 0;
+    while (waitpid(p->pid, &st, 0) < 0 && errno == EINTR) {}
+    return st;
+}
+/* What the program wrote to stderr (up to 64 KiB). Waits for it to end, so read its output first. */
+const char *ow_rt_proc_errors(void *h) {
+    struct proc *p = h;
+    if (!p || p->errors < 0) return NULL;
+    if (!p->reaped) {
+        ow_rt_leave();
+        int st = proc_wait(p);
+        ow_rt_enter();
+        p->status = st; p->reaped = 1;
+    }
+    char *text = ow_rt_must(malloc(65536));
+    ssize_t n = pread(p->errors, text, 65536, 0);
+    char *clean = ow_rt_utf8(text, n > 0 ? (size_t)n : 0);
+    free(text);
+    return ow_rt_text(clean);
+}
 /* Waits and frees the handle. Exit status, or 128 + signal. */
 int ow_rt_proc_close(void *h) {
-    struct proc *p = h; int st = 0;
+    struct proc *p = h;
     if (!p) return -1;
+    int st = p->status;
     ow_rt_leave();
     if (p->in >= 0) { close(p->in); p->in = -1; }
     if (p->out >= 0) { close(p->out); p->out = -1; }
-    while (waitpid(p->pid, &st, 0) < 0 && errno == EINTR) {}
+    if (!p->reaped) st = proc_wait(p);
     ow_rt_enter();
     proc_free(p);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);

@@ -1,0 +1,25 @@
+import "Voice.ow"
+
+# For tests: the receiving side of a Discord voice server. Build with
+# -DOW_VOICE -DOW_VOICE_PEER. See ow_runtime_voice_peer.c for the report's fields.
+
+extern fn ow_rt_voice_peer_listen(port int) -> ptr
+extern fn ow_rt_voice_peer_port(peer ptr) -> int
+extern fn ow_rt_voice_peer_key(peer ptr, kind string, key ptr) -> int
+extern fn ow_rt_voice_peer_clear(peer ptr) -> int
+extern fn ow_rt_voice_peer_report(peer ptr) -> ptr
+extern fn ow_rt_voice_peer_welcome(peer ptr, user string, package ptr) -> ptr
+
+fn voice_peer_listen(port int) -> ptr:
+  return: ow_rt_voice_peer_listen(port)
+fn voice_peer_port(peer ptr) -> int:
+  return: ow_rt_voice_peer_port(peer)
+fn voice_peer_key(peer ptr, kind string, key ptr) -> int:
+  return: ow_rt_voice_peer_key(peer, kind, key)
+fn voice_peer_clear(peer ptr) -> int:
+  return: ow_rt_voice_peer_clear(peer)
+fn voice_peer_report(peer ptr) -> ptr:
+  return: ow_rt_voice_peer_report(peer)
+# A Welcome for a valid key package of this user, native_null() otherwise.
+fn voice_peer_welcome(peer ptr, user string, package ptr) -> ptr:
+  return: ow_rt_voice_peer_welcome(peer, user, package)

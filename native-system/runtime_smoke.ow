@@ -14,6 +14,10 @@ fn check(ok int, what string) -> int:
 fn same(actual string, expected string, what string) -> int:
   return: check(actual == expected, what + " got [" + actual + "]")
 
+# Another task sends on a socket it knows only by name.
+fn send_by_name(unused int) -> int:
+  return: ws_send(ws_named("smoke"), "named")
+
 fn serve_socket(request ptr) -> int:
   set socket: request_websocket(request)
   if: socket == native_null()
@@ -23,7 +27,8 @@ fn serve_socket(request ptr) -> int:
     set kind: ws_receive(socket, 5000.0)
     if: kind == 1
       if: ws_text(socket) == "bye"
-        call: ws_close(socket, 4004)
+        call: ws_refuse(socket, 4004, "So long")
+        call: ws_close(socket, 1000)
         return: 0
       call: ws_send(socket, "echo:" + ws_text(socket))
     else:
@@ -187,6 +192,13 @@ fn test_time_and_files() -> int:
   call: same(blob_as_text(out), "in a b; rm -rf x\n", "process output")
   call: check(proc_close(proc) == 3, "exit status")
   call: check(proc_spawn(json_parse("[\"/nonexistent\"]"), 0, 0) == native_null(), "missing program")
+  set proc: proc_spawn(json_parse("[\"sh\",\"-c\",\"echo out; echo problem >&2; exit 4\"]"), 0, 2)
+  set part: proc_read(proc, 4096, 5000.0)
+  call: same(blob_as_text(part), "out\n", "output without errors")
+  call: check(blob_size(proc_read(proc, 4096, 5000.0)) == 0, "end of output")
+  call: same(proc_errors(proc), "problem\n", "kept errors")
+  call: check(proc_close(proc) == 4, "exit status after reading errors")
+  call: check(program_find("sh") != "" and program_find("no-such-program") == "" and program_find("/etc/passwd") == "", "find programs")
   return: 0
 
 fn test_crypto() -> int:
@@ -275,10 +287,15 @@ fn test_websocket() -> int:
   call: ws_send_blob(socket, blob_text("raw"))
   call: check(ws_receive(socket, 2000.0) == 2 and blob_size(ws_blob(socket)) == 3, "binary frame")
   call: check(ws_receive(socket, 20.0) == 0, "receive timeout")
+  call: ws_name(socket, "smoke")
+  call: ow_rt_spawn(native_callback("send_by_name"), "")
+  call: check(ws_receive(socket, 2000.0) == 1 and ws_text(socket) == "echo:named", "send by name")
   call: ws_send(socket, "bye")
   call: check(ws_receive(socket, 2000.0) == -1 and ws_code(socket) == 4004, "close code")
+  call: same(ws_reason(socket), "So long", "close reason")
   call: check(ws_send(socket, "late") != 0, "send after close")
   call: ws_close(socket, 1000)
+  call: check(ws_named("smoke") == native_null(), "a closed socket has no name")
   call: check(ws_connect(url + "/nope", "", 2000) == native_null(), "refused upgrade")
   return: 0
 
