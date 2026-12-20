@@ -211,6 +211,80 @@ fn test_crypto() -> int:
   call: check(random_int(10) < 10 and random_int(0) == -1 and blob_size(blob_random(16)) == 16, "random")
   return: 0
 
+# Runs a program and returns what it printed.
+fn run_tool(argv string) -> string:
+  set proc: proc_spawn(json_parse(argv), 0, 1)
+  set out: blob_new()
+  while: proc != native_null()
+    set part: proc_read(proc, 4096, 10000.0)
+    if: part == native_null()
+      break
+    if: blob_size(part) == 0
+      break
+    call: blob_append(out, part)
+  call: proc_close(proc)
+  return: blob_as_text(out)
+
+# One half of a JWS signature as an ASN.1 integer: no leading zeros, but one
+# before a high bit, which would mean a negative number.
+fn asn1_integer(half ptr) -> ptr:
+  set at: 0
+  while: at < 31 and blob_int(half, at, 1, 1) == 0
+    set at: at + 1
+  set digits: blob_new()
+  if: blob_int(half, at, 1, 1) > 127
+    call: blob_append_int(digits, 0, 1, 1)
+  call: blob_append(digits, blob_slice(half, at, 32 - at))
+  set out: blob_new()
+  call: blob_append_int(out, 2, 1, 1)
+  call: blob_append_int(out, blob_size(digits), 1, 1)
+  call: blob_append(out, digits)
+  return: out
+
+# OpenSSL's answer to a signature made by crypto_es256_sign.
+fn es256_verdict(message string, signature ptr) -> string:
+  set pair: asn1_integer(blob_slice(signature, 0, 32))
+  call: blob_append(pair, asn1_integer(blob_slice(signature, 32, 32)))
+  set der: blob_new()
+  call: blob_append_int(der, 48, 1, 1)
+  call: blob_append_int(der, blob_size(pair), 1, 1)
+  call: blob_append(der, pair)
+  call: file_write_blob("runtime-smoke/ec.sig", der, 384)
+  call: file_write("runtime-smoke/ec.txt", message)
+  return: text_trim(run_tool("[\"openssl\",\"dgst\",\"-sha256\",\"-verify\",\"runtime-smoke/ec.pub\",\"-signature\",\"runtime-smoke/ec.sig\",\"runtime-smoke/ec.txt\"]"), "")
+
+# The key is made for this run and checked by OpenSSL, not by the runtime.
+fn test_es256() -> int:
+  call: file_mkdirs("runtime-smoke")
+  call: run_tool("[\"openssl\",\"genpkey\",\"-algorithm\",\"EC\",\"-pkeyopt\",\"ec_paramgen_curve:prime256v1\",\"-out\",\"runtime-smoke/ec.pem\"]")
+  call: run_tool("[\"openssl\",\"pkey\",\"-in\",\"runtime-smoke/ec.pem\",\"-pubout\",\"-out\",\"runtime-smoke/ec.pub\"]")
+  set key: file_text("runtime-smoke/ec.pem", 10000)
+  call: check(text_find(key, "PRIVATE KEY", 0) > 0, "openssl made a key")
+  set i: 0
+  # Enough rounds to meet halves with a high bit and, at times, leading zeros.
+  while: i < 20
+    set message: "header.claims " + i
+    set signature: crypto_es256_sign(key, blob_text(message))
+    call: check(blob_size(signature) == 64, "es256 size")
+    call: same(es256_verdict(message, signature), "Verified OK", "es256 verify")
+    set i: i + 1
+  call: check(text_find(es256_verdict("header.other", signature), "failure", 0) >= 0, "es256 tamper")
+  # The older SEC1 form of the same key.
+  call: run_tool("[\"openssl\",\"ec\",\"-in\",\"runtime-smoke/ec.pem\",\"-out\",\"runtime-smoke/sec1.pem\"]")
+  set old: file_text("runtime-smoke/sec1.pem", 10000)
+  call: check(text_find(old, "BEGIN EC PRIVATE KEY", 0) >= 0, "sec1 key")
+  call: same(es256_verdict("sec1", crypto_es256_sign(old, blob_text("sec1"))), "Verified OK", "es256 with a sec1 key")
+  call: run_tool("[\"openssl\",\"genpkey\",\"-algorithm\",\"EC\",\"-pkeyopt\",\"ec_paramgen_curve:secp384r1\",\"-out\",\"runtime-smoke/p384.pem\"]")
+  call: check(crypto_es256_sign(file_text("runtime-smoke/p384.pem", 10000), blob_text("x")) == native_null(), "es256 refuses another curve")
+  call: check(crypto_es256_sign("not a key", blob_text("x")) == native_null() and crypto_es256_sign("", blob_text("x")) == native_null(), "es256 refuses a bad key")
+  set names: file_list("runtime-smoke")
+  set i: 0
+  while: i < json_size(names)
+    if: text_find(json_as_text(json_item(names, i)), "/", 0) < 0
+      call: file_remove("runtime-smoke/" + json_as_text(json_item(names, i)))
+    set i: i + 1
+  return: 0
+
 fn test_database() -> int:
   set db: db_open(":memory:")
   call: check(db_query(db, "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, score REAL)", native_null()) != native_null(), "create")
@@ -303,6 +377,7 @@ main:
   call: test_text()
   call: test_time_and_files()
   call: test_crypto()
+  call: test_es256()
   call: test_database()
   call: test_http()
   call: test_websocket()
