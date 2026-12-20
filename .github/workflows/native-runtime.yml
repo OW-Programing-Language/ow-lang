@@ -59,3 +59,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: mvn -B -ntp -DskipTests package
       - run: bash native-system/optional_smoke.sh ${{ matrix.part }} ${{ matrix.sanitizer }}
+  # Programs for any Linux are built static on Alpine, whose C library is stricter about includes.
+  musl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
+            apk add -q --no-cache clang musl-dev linux-headers pkgconf curl-dev openssl-dev sqlite-dev json-c-dev pcre2-dev yaml-dev rabbitmq-c-dev mongo-c-driver-dev
+            for file in native-system/ow_*.c; do
+              echo "$file"
+              clang -std=gnu11 -Wall -Wextra -Werror -fsyntax-only "$file" $(pkg-config --cflags yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8 librabbitmq libmongoc-1.0)
+            done'
