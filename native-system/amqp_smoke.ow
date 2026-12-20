@@ -1,0 +1,122 @@
+import "Amqp.ow"
+
+# Needs a RabbitMQ server: amqp_smoke <amqp url> <amqps url with ?cacertfile=...> <socat pattern>
+# The second part cuts the connection by stopping the socat relay on port 5679.
+global failures int: 0
+
+fn check(ok int, what string) -> int:
+  if: not ok
+    print: "FAIL " + what
+    set failures: failures + 1
+  return: ok
+
+fn same(got string, want string, what string) -> int:
+  return: check(got == want, what + ": got " + got + ", want " + want)
+
+fn relay(server string) -> ptr:
+  set argv: json_parse("[\"socat\",\"TCP-LISTEN:5679,reuseaddr\"]")
+  call: json_push_text(argv, "TCP:" + server)
+  set started: proc_spawn(argv, 0, 0)
+  call: task_sleep(300.0)
+  return: started
+
+fn test_topology(url string) -> int:
+  set link: amqp_connect(url, 5000)
+  if: not check(link != native_null(), "connect " + amqp_error(native_null()))
+    return: 0
+  call: check(amqp_exchange(link, "smoke", "topic", "auto-delete") == 0, "exchange")
+  set queue: amqp_queue(link, "", "exclusive auto-delete")
+  call: check(queue != "", "queue name from the server")
+  call: check(amqp_bind(link, queue, "smoke", "a.*") == 0, "bind")
+  call: check(amqp_consume(link, queue, 0, 1) == 0, "consume")
+  set properties: json_parse("{\"content_type\":\"text/plain\",\"delivery_mode\":2,\"priority\":3,\"correlation_id\":\"c1\",\"timestamp\":1700000000,\"headers\":{\"who\":\"é\",\"n\":7,\"ok\":true}}")
+  call: check(amqp_publish(link, "smoke", "a.b", properties, blob_text("héllo")) == 0, "publish")
+  call: amqp_publish_text(link, "smoke", "other", "not for us")
+  call: amqp_publish_text(link, "smoke", "a.c", "second")
+  call: check(amqp_receive(link, 3000.0) == 1, "receive")
+  call: same(amqp_text(link), "héllo", "body")
+  set info: amqp_message(link)
+  call: same(json_string(info, "key") + " " + json_string(info, "content_type") + " " + json_number(info, "delivery_mode") + " " + json_string(info, "correlation_id") + " " + json_number(info, "timestamp"), "a.b text/plain 2 c1 1700000000", "properties")
+  call: same(json_write(json_get(info, "headers"), 0), "{\"n\":7,\"ok\":true,\"who\":\"é\"}", "headers")
+  # One unanswered message at a time: the second waits for the first answer.
+  call: check(amqp_receive(link, 300.0) == 0, "prefetch limit")
+  call: check(amqp_reject(link, json_string(info, "tag"), 1) == 0, "reject")
+  call: check(amqp_receive(link, 3000.0) == 1 and json_flag(amqp_message(link), "redelivered"), "redelivery")
+  call: check(amqp_ack(link, json_string(amqp_message(link), "tag")) == 0, "ack")
+  call: check(amqp_receive(link, 3000.0) == 1, "next message")
+  call: same(amqp_text(link), "second", "next body")
+  call: amqp_ack(link, json_string(amqp_message(link), "tag"))
+  set empty: blob_new()
+  call: amqp_publish(link, "smoke", "a.x", native_null(), empty)
+  call: check(amqp_receive(link, 3000.0) == 1 and blob_size(amqp_blob(link)) == 0, "empty body")
+  # A refused request closes the channel; the handle can connect again.
+  call: check(amqp_exchange(link, "smoke", "fanout", "durable") != 0, "conflicting exchange")
+  call: check(text_find(amqp_error(link), "406", 0) == 0, "reason " + amqp_error(link))
+  call: check(not amqp_connected(link) and amqp_receive(link, 100.0) == -1, "closed after refusal")
+  call: check(amqp_reconnect(link) == 0 and amqp_connected(link), "reconnect after refusal")
+  return: amqp_close(link)
+
+fn waiting_task(unused int) -> int:
+  set link: amqp_connect(task_payload(), 5000)
+  call: queue_push("waiting", "up")
+  call: queue_push("waiting", "ended " + amqp_receive(link, 20000.0))
+  return: amqp_close(link)
+
+fn test_lost_connection(server string, login string) -> int:
+  set url: "amqp://" + login + "127.0.0.1:5679/"
+  call: check(amqp_connect(url, 2000) == native_null() and amqp_error(native_null()) != "", "refused connection")
+  set proc: relay(server)
+  call: ow_rt_spawn(native_callback("waiting_task"), url + "?heartbeat=2")
+  call: same(queue_pop("waiting", 5000.0), "up", "relay")
+  # Idle for longer than two heartbeats: the connection must stay up by itself.
+  call: same(queue_pop("waiting", 6000.0), "", "idle connection")
+  call: proc_kill(proc)
+  call: proc_close(proc)
+  call: same(queue_pop("waiting", 3000.0), "ended -1", "waiting task wakes up")
+  set proc: relay(server)
+  set link: amqp_connect(url, 5000)
+  call: proc_kill(proc)
+  call: proc_close(proc)
+  call: task_sleep(500.0)
+  call: check(amqp_publish_text(link, "", "x", "lost") != 0, "publish on a lost connection")
+  call: check(amqp_reconnect(link) != 0, "server still away")
+  set proc: relay(server)
+  call: check(amqp_reconnect(link) == 0, "reconnect " + amqp_error(link))
+  call: check(amqp_publish_text(link, "", "x", "fine") == 0, "publish again")
+  call: amqp_close(link)
+  return: proc_close(proc)
+
+fn closer(unused int) -> int:
+  call: task_sleep(300.0)
+  return: amqp_close(shared_link)
+
+global shared_link ptr: native_null()
+
+fn test_clean_stop(url string) -> int:
+  set shared_link: amqp_connect(url, 5000)
+  set queue: amqp_queue(shared_link, "", "exclusive")
+  call: amqp_consume(shared_link, queue, 1, 0)
+  call: ow_rt_spawn(native_callback("closer"), "")
+  set before: time_now()
+  call: check(amqp_receive(shared_link, 10000.0) == -1 and time_now() - before < 3.0, "close wakes the receiver")
+  return: 0
+
+main:
+  call: runtime_start()
+  set url: json_as_text(json_item(process_args(), 1))
+  set secure: json_as_text(json_item(process_args(), 2))
+  call: check(amqp_connect("http://x", 1000) == native_null() and amqp_error(native_null()) == "invalid AMQP address", "bad address")
+  call: check(amqp_connect("amqp://guest:wrong@127.0.0.1:5672/", 3000) == native_null(), "wrong password")
+  call: test_topology(url)
+  call: test_lost_connection("127.0.0.1:5672", "guest:guest@")
+  call: test_clean_stop(url)
+  if: secure != ""
+    call: test_topology(secure)
+    call: check(amqp_connect(text_sub(secure, 0, text_find(secure, "?", 0)), 3000) == native_null(), "unknown certificate refused")
+  while: task_count() > 0
+    call: task_sleep(5.0)
+  call: pool_release(0)
+  if: failures > 0
+    print: "failures: " + failures
+    return: 1
+  print: "OW_AMQP_PASS"

@@ -385,7 +385,36 @@ fn test_tcp() -> int:
   call: same(blob_as_text(sock_receive(smuggle, 12, 1, 2000.0)), "HTTP/1.1 400", "chunked bodies refused")
   call: sock_close(smuggle)
   call: check(tcp_connect("127.0.0.1", 1, 500) == native_null(), "closed port")
+  call: same(sock_error(), "dial tcp 127.0.0.1:1: connect: connection refused", "connect error")
+  call: check(tcp_connect("no-such-host.invalid", 80, 500) == native_null(), "unknown host")
+  call: same(sock_error(), "dial tcp: lookup no-such-host.invalid: no such host", "lookup error")
   return: 0
+
+fn close_listener(unused int) -> int:
+  call: task_sleep(100.0)
+  return: sock_close(listener)
+
+global listener ptr: native_null()
+
+fn test_tcp_server() -> int:
+  set listener: tcp_listen("127.0.0.1", 0)
+  call: check(listener != native_null() and sock_port(listener) > 0, "listen")
+  call: check(tcp_listen("127.0.0.1", sock_port(listener)) == native_null(), "port in use")
+  call: check(tcp_accept(listener, 20.0) == native_null(), "accept timeout")
+  set client: tcp_connect("127.0.0.1", sock_port(listener), 1000)
+  set peer: tcp_accept(listener, 2000.0)
+  call: sock_send(client, blob_text("hello"))
+  call: same(blob_as_text(sock_receive(peer, 5, 1, 2000.0)), "hello", "accepted connection")
+  call: check(sock_receive(client, 4, 1, 30.0) == native_null() and regex_test("^read tcp 127.0.0.1:\\d+->127.0.0.1:\\d+: i/o timeout$", sock_error()), "read timeout: " + sock_error())
+  call: sock_send(peer, blob_text("ab"))
+  call: sock_close(peer)
+  call: check(sock_receive(client, 4, 1, 2000.0) == native_null(), "short read")
+  call: same(sock_error(), "unexpected EOF", "short read error")
+  call: check(sock_receive(client, 4, 1, 2000.0) == native_null(), "end of stream")
+  call: same(sock_error(), "EOF", "end of stream error")
+  call: sock_close(client)
+  call: ow_rt_spawn(native_callback("close_listener"), "")
+  return: check(tcp_accept(listener, 5000.0) == native_null(), "close wakes accept")
 
 main:
   call: runtime_start()
@@ -401,6 +430,7 @@ main:
   call: test_http()
   call: test_websocket()
   call: test_tcp()
+  call: test_tcp_server()
   call: runtime_stop()
   call: same(queue_pop("server-done", 5000.0), "1", "clean stop")
   while: task_count() > 0

@@ -1,0 +1,58 @@
+import "Runtime.ow"
+
+# AMQP 0-9-1 client for RabbitMQ. Optional: link ow_runtime_amqp.c and librabbitmq as
+# well. See docs/native-runtime.md.
+extern fn ow_rt_amqp_connect(url string, timeout_ms int) -> ptr
+extern fn ow_rt_amqp_reconnect(handle ptr) -> int
+extern fn ow_rt_amqp_connected(handle ptr) -> int
+extern fn ow_rt_amqp_error(handle ptr) -> ptr
+extern fn ow_rt_amqp_close(handle ptr) -> int
+extern fn ow_rt_amqp_exchange(handle ptr, name string, kind string, flags string) -> int
+extern fn ow_rt_amqp_queue(handle ptr, name string, flags string) -> ptr
+extern fn ow_rt_amqp_bind(handle ptr, queue string, exchange string, key string) -> int
+extern fn ow_rt_amqp_consume(handle ptr, queue string, auto_ack int, prefetch int) -> int
+extern fn ow_rt_amqp_receive(handle ptr, timeout_ms float) -> int
+extern fn ow_rt_amqp_text(handle ptr) -> ptr
+extern fn ow_rt_amqp_blob(handle ptr) -> ptr
+extern fn ow_rt_amqp_message(handle ptr) -> ptr
+extern fn ow_rt_amqp_ack(handle ptr, tag string) -> int
+extern fn ow_rt_amqp_reject(handle ptr, tag string, requeue int) -> int
+extern fn ow_rt_amqp_publish(handle ptr, exchange string, key string, properties ptr, blob ptr) -> int
+
+fn amqp_connect(url string, timeout_ms int) -> ptr:
+  return: ow_rt_amqp_connect(url, timeout_ms)
+fn amqp_reconnect(handle ptr) -> int:
+  return: ow_rt_amqp_reconnect(handle)
+fn amqp_connected(handle ptr) -> int:
+  return: ow_rt_amqp_connected(handle)
+# Why the connection failed; native_null() asks about this task's last amqp_connect.
+fn amqp_error(handle ptr) -> string:
+  return: system_text(ow_rt_amqp_error(handle))
+fn amqp_close(handle ptr) -> int:
+  return: ow_rt_amqp_close(handle)
+fn amqp_exchange(handle ptr, name string, kind string, flags string) -> int:
+  return: ow_rt_amqp_exchange(handle, name, kind, flags)
+fn amqp_queue(handle ptr, name string, flags string) -> string:
+  return: system_text(ow_rt_amqp_queue(handle, name, flags))
+fn amqp_bind(handle ptr, queue string, exchange string, key string) -> int:
+  return: ow_rt_amqp_bind(handle, queue, exchange, key)
+fn amqp_consume(handle ptr, queue string, auto_ack int, prefetch int) -> int:
+  return: ow_rt_amqp_consume(handle, queue, auto_ack, prefetch)
+fn amqp_receive(handle ptr, timeout_ms float) -> int:
+  return: ow_rt_amqp_receive(handle, timeout_ms)
+fn amqp_text(handle ptr) -> string:
+  return: system_text(ow_rt_amqp_text(handle))
+fn amqp_blob(handle ptr) -> ptr:
+  return: ow_rt_amqp_blob(handle)
+fn amqp_message(handle ptr) -> ptr:
+  return: ow_rt_amqp_message(handle)
+fn amqp_ack(handle ptr, tag string) -> int:
+  return: ow_rt_amqp_ack(handle, tag)
+fn amqp_reject(handle ptr, tag string, requeue int) -> int:
+  return: ow_rt_amqp_reject(handle, tag, requeue)
+fn amqp_publish(handle ptr, exchange string, key string, properties ptr, blob ptr) -> int:
+  return: ow_rt_amqp_publish(handle, exchange, key, properties, blob)
+fn amqp_publish_text(handle ptr, exchange string, key string, body string) -> int:
+  set properties: json_object()
+  call: json_set_text(properties, "content_type", "text/plain")
+  return: amqp_publish(handle, exchange, key, properties, blob_text(body))

@@ -1,0 +1,71 @@
+import "Mongo.ow"
+
+# Needs a MongoDB server: mongo_smoke mongodb://127.0.0.1:27017
+global failures int: 0
+
+fn check(ok int, what string) -> int:
+  if: not ok
+    print: "FAIL " + what + ": " + mongo_error()
+    set failures: failures + 1
+  return: ok
+
+fn parallel_insert(unused int) -> int:
+  set db: mongo_open(task_payload(), "ow_smoke", 5000, 5000)
+  set i: 0
+  while: i < 20
+    call: mongo_insert(db, "many", json_parse("{\"a\":1}"))
+    set i: i + 1
+  call: mongo_close(db)
+  return: queue_push("inserted", "1")
+
+fn test_documents(db ptr) -> int:
+  call: mongo_command(db, json_parse("{\"dropDatabase\":1}"))
+  call: check(mongo_index(db, "people", json_parse("{\"name\":1}"), json_parse("{\"unique\":true}")) == 0, "index")
+  set doc: json_parse("{\"name\":\"Zoë\",\"age\":3,\"tags\":[\"a\",{\"b\":null}]}")
+  call: json_set(doc, "born", mongo_date(1700000000.5))
+  call: check(mongo_insert(db, "people", doc) == 0, "insert")
+  call: check(mongo_insert(db, "people", doc) != 0 and text_find(mongo_error(), "E11000", 0) == 0, "unique index")
+  set found: mongo_find(db, "people", json_parse("{\"name\":\"Zoë\"}"), json_parse("{\"projection\":{\"_id\":0}}"))
+  set text: json_write(found, 0)
+  call: check(text == "[{\"name\":\"Zoë\",\"age\":3,\"tags\":[\"a\",{\"b\":null}],\"born\":{\"$date\":\"2023-11-14T22:13:20.500Z\"}}]", "find " + text)
+  call: check(mongo_replace(db, "people", json_parse("{\"name\":\"Zoë\"}"), json_parse("{\"name\":\"Zoë\",\"age\":4}"), 1) == 0, "replace")
+  call: check(mongo_replace(db, "people", json_parse("{\"name\":\"Max\"}"), json_parse("{\"name\":\"Max\"}"), 1) == 0, "upsert")
+  set all: mongo_find(db, "people", native_null(), json_parse("{\"sort\":{\"name\":1}}"))
+  call: check(json_size(all) == 2 and json_string(json_item(all, 0), "name") == "Max" and json_number(json_item(all, 1), "age") == 4, "find all")
+  set by_id: json_object()
+  call: json_set(by_id, "_id", json_get(json_item(all, 0), "_id"))
+  call: check(mongo_delete(db, "people", by_id, 0) == 1, "delete by id")
+  call: check(mongo_delete(db, "people", by_id, 1) == 0, "delete nothing")
+  call: check(json_size(mongo_find(db, "people", native_null(), native_null())) == 1, "one left")
+  call: check(mongo_insert(db, "people", json_parse("[1]")) != 0, "not a document")
+  call: check(mongo_find(db, "people", json_parse("{\"$nope\":1}"), native_null()) == native_null(), "bad filter")
+  call: check(mongo_command(db, json_parse("{\"nope\":1}")) == native_null(), "bad command")
+  return: 0
+
+main:
+  call: runtime_start()
+  set url: json_as_text(json_item(process_args(), 1))
+  set before: time_now()
+  call: check(mongo_open("mongodb://127.0.0.1:1", "x", 600, 300) == native_null() and mongo_error() != "", "no server")
+  call: check(time_now() - before < 5.0, "connect limit")
+  call: check(mongo_open("nonsense", "x", 300, 300) == native_null(), "bad address")
+  set db: mongo_open(url, "ow_smoke", 10000, 5000)
+  if: check(db != native_null(), "open")
+    call: test_documents(db)
+    set i: 0
+    while: i < 4
+      call: ow_rt_spawn(native_callback("parallel_insert"), url)
+      set i: i + 1
+    while: i > 0
+      call: queue_pop("inserted", 10000.0)
+      set i: i - 1
+    call: check(json_size(mongo_find(db, "many", native_null(), native_null())) == 80, "parallel inserts")
+    call: mongo_command(db, json_parse("{\"dropDatabase\":1}"))
+    call: mongo_close(db)
+  while: task_count() > 0
+    call: task_sleep(5.0)
+  call: pool_release(0)
+  if: failures > 0
+    print: "failures: " + failures
+    return: 1
+  print: "OW_MONGO_PASS"

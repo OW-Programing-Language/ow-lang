@@ -163,8 +163,12 @@ extern fn ow_rt_request_header(handle ptr, name string) -> ptr
 extern fn ow_rt_request_body(handle ptr) -> ptr
 extern fn ow_rt_request_reply(handle ptr, status int, kind string, blob ptr) -> int
 extern fn ow_rt_request_websocket(handle ptr) -> ptr
+extern fn ow_rt_sock_error() -> ptr
 extern fn ow_rt_tcp_connect(host string, port int, timeout_ms int) -> ptr
 extern fn ow_rt_udp_connect(host string, port int) -> ptr
+extern fn ow_rt_tcp_listen(host string, port int) -> ptr
+extern fn ow_rt_sock_port(handle ptr) -> int
+extern fn ow_rt_tcp_accept(handle ptr, timeout_ms float) -> ptr
 extern fn ow_rt_sock_send(handle ptr, blob ptr) -> int
 extern fn ow_rt_sock_receive(handle ptr, limit int, exact int, timeout_ms float) -> ptr
 extern fn ow_rt_sock_close(handle ptr) -> int
@@ -480,10 +484,18 @@ fn request_reply(handle ptr, status int, kind string, blob ptr) -> int:
   return: ow_rt_request_reply(handle, status, kind, blob)
 fn request_websocket(handle ptr) -> ptr:
   return: ow_rt_request_websocket(handle)
+fn sock_error() -> string:
+  return: system_text(ow_rt_sock_error())
 fn tcp_connect(host string, port int, timeout_ms int) -> ptr:
   return: ow_rt_tcp_connect(host, port, timeout_ms)
 fn udp_connect(host string, port int) -> ptr:
   return: ow_rt_udp_connect(host, port)
+fn tcp_listen(host string, port int) -> ptr:
+  return: ow_rt_tcp_listen(host, port)
+fn sock_port(handle ptr) -> int:
+  return: ow_rt_sock_port(handle)
+fn tcp_accept(handle ptr, timeout_ms float) -> ptr:
+  return: ow_rt_tcp_accept(handle, timeout_ms)
 fn sock_send(handle ptr, blob ptr) -> int:
   return: ow_rt_sock_send(handle, blob)
 fn sock_receive(handle ptr, limit int, exact int, timeout_ms float) -> ptr:

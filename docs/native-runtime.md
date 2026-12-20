@@ -23,9 +23,22 @@ Link the generated IR with the C files and libraries:
 
 ```sh
 java -jar OwIDE.jar llvm main.ow main.ll
-clang -O2 main.ll native-system/ow_runtime*.c native-system/ow_system*.c \
+clang -O2 main.ll native-system/ow_runtime{,_data,_net}.c native-system/ow_system*.c \
   $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8) -lm -lpthread -o main
 ```
+
+### Optional parts
+
+A program that imports one of these also links its C file and library. Nothing else
+depends on them.
+
+| Import | Link | Debian package | Service |
+|---|---|---|---|
+| `Amqp.ow` | `ow_runtime_amqp.c`, `pkg-config librabbitmq` | `librabbitmq-dev` | AMQP 0-9-1 client for RabbitMQ |
+| `Mongo.ow` | `ow_runtime_mongo.c`, `pkg-config libmongoc-1.0` | `libmongoc-dev` | MongoDB client |
+
+`native-system/optional_smoke.sh amqp|mongo` builds their tests that way and runs
+them against a real server.
 
 ## Tasks
 
@@ -62,9 +75,39 @@ current task and are freed when it ends. Never free them yourself.
 | HTTP client | http and https, certificates verified, no redirects unless `redirects` is set, never from https to http; 30 s and 16 MiB by default (`timeout_ms`, `max_bytes`) |
 | HTTP server | one request per connection, 64 KiB of headers, 10 s to send the request, 128 at a time; chunked bodies are refused; TLS belongs in a reverse proxy |
 | WebSocket | whole messages up to 64 MiB; the client needs a libcurl built with WebSocket support (Debian 13 has it) |
+| TCP | `tcp_listen`/`tcp_accept` for servers; `sock_error()` tells why this task's last socket call failed |
 | Regular expressions | PCRE2 with its default backtracking limit; an expression that hits it counts as no match |
 | Processes | arguments are passed directly, never through a shell |
 | Files | writes replace the file in one step, so a crash cannot truncate it |
+
+## RabbitMQ
+
+```ow
+set link: amqp_connect("amqps://user:password@host/vhost", 30000)
+call: amqp_exchange(link, "chat", "fanout", "")
+set queue: amqp_queue(link, "", "exclusive auto-delete")
+call: amqp_bind(link, queue, "chat", "")
+call: amqp_consume(link, queue, 1, 0)
+while: amqp_receive(link, -1.0) == 1
+  print: amqp_text(link)
+```
+
+- Several tasks may publish on one connection; only one may receive on it.
+- Heartbeats (10 s, `?heartbeat=` in the URL) are answered in the background, also
+  while no task uses the connection.
+- When the connection is lost, or the server refuses a request, calls fail and
+  `amqp_receive` returns -1. `amqp_error` tells why. `amqp_reconnect` connects the
+  same handle again; declare queues and consumers again after it.
+- With `auto_ack` 1 messages wait in memory until received. Use 0 with a `prefetch`
+  and `amqp_ack` when none may be lost or when they arrive faster than you handle them.
+- `amqps` verifies the certificate; `?cacertfile=` names a private authority,
+  `certfile` and `keyfile` a client certificate.
+
+## MongoDB
+
+Documents are JSON values in MongoDB's extended form (`mongo_date` makes a date).
+A handle is a connection pool that any task may use. Calls return `native_null()` or
+-1 on failure and `mongo_error()` tells why.
 
 Text is UTF-8 without NUL; use blobs for other bytes. Failures return `""`,
 `-1`, status `0` or `native_null()`, never an exception.
