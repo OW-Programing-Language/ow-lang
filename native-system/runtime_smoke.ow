@@ -85,7 +85,18 @@ fn fetch_slow(unused int) -> int:
   call: queue_push("slow", http_body(reply))
   return: 0
 
+# Returns while "late", set further down, still holds last round's text.
+fn early_return(n int) -> string:
+  set i: 0
+  while: i < n
+    if: i == 2
+      return: "done" + i
+    set late: "late" + i
+    set i: i + 1
+  return: ""
+
 fn test_tasks() -> int:
+  call: same(early_return(5), "done2", "early return from a loop")
   set i: 0
   while: i < 8
     call: ow_rt_spawn(native_callback("count_up"), "task " + i)
