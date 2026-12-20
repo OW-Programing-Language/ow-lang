@@ -94,7 +94,10 @@ fn test_tasks() -> int:
   while: i < 8
     call: check(text_find(queue_pop("counted", 5000.0), "task ", 0) == 0, "task payload")
     set i: i + 1
-  call: check(counter == 16000, "tasks never interleave an update: " + counter)
+  call: ow_rt_on("number", native_callback("count_up"))
+  call: check(task_emit("number", "named") == 0 and task_emit("nobody", "") == -1, "named handlers")
+  call: same(queue_pop("counted", 5000.0), "named", "named payload")
+  call: check(counter == 18000, "tasks never interleave an update: " + counter)
   call: same(queue_pop("nothing", 10.0), "", "queue timeout")
   call: queue_push("q", "a")
   call: queue_push("q", "b")

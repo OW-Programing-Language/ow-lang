@@ -131,6 +131,25 @@ int ow_rt_spawn(int (*body)(int), const char *payload) {
     live_tasks++;
     return 0;
 }
+/* Named handlers let a library start a task whose function its user chose. */
+struct handler { struct handler *next; char *name; int (*body)(int); };
+static struct handler *handlers;
+int ow_rt_on(const char *name, int (*body)(int)) {
+    if (!name || !body) return -1;
+    struct handler *h = handlers;
+    while (h && strcmp(h->name, name)) h = h->next;
+    if (!h) {
+        h = ow_rt_must(calloc(1, sizeof(*h)));
+        h->name = ow_rt_must(strdup(name)); h->next = handlers; handlers = h;
+    }
+    h->body = body;
+    return 0;
+}
+int ow_rt_emit(const char *name, const char *payload) { /* -1 when nothing handles the name */
+    struct handler *h = handlers;
+    while (h && name && strcmp(h->name, name)) h = h->next;
+    return h && name ? ow_rt_spawn(h->body, payload) : -1;
+}
 const char *ow_rt_payload(void) { return task_payload; }
 int ow_rt_tasks(void) { return live_tasks; }
 int ow_rt_stopping(void) { return stop_flag; }

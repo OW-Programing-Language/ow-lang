@@ -8,6 +8,8 @@ extern fn ow_rt_pool_mark() -> int
 extern fn ow_rt_pool_release(mark int) -> int
 extern fn ow_rt_start() -> int
 extern fn ow_rt_spawn(body callback_int, payload string) -> int
+extern fn ow_rt_on(name string, body callback_int) -> int
+extern fn ow_rt_emit(name string, payload string) -> int
 extern fn ow_rt_payload() -> ptr
 extern fn ow_rt_tasks() -> int
 extern fn ow_rt_stopping() -> int
@@ -173,6 +175,8 @@ fn pool_release(mark int) -> int:
   return: ow_rt_pool_release(mark)
 fn runtime_start() -> int:
   return: ow_rt_start()
+fn task_emit(name string, payload string) -> int:
+  return: ow_rt_emit(name, payload)
 fn task_payload() -> string:
   return: system_text(ow_rt_payload())
 fn task_count() -> int:

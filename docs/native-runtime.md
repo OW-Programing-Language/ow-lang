@@ -31,6 +31,8 @@ clang -O2 main.ll native-system/ow_runtime*.c native-system/ow_system*.c \
 
 - Call `runtime_start()` first, from `main`. `ow_rt_spawn(native_callback("f"), text)`
   runs `fn f(unused int) -> int` in the background; it reads `text` with `task_payload()`.
+- `ow_rt_on(name, native_callback("f"))` registers a handler and
+  `task_emit(name, text)` starts it, so a library can call functions its user chose.
 - Only one task runs OW code at a time. Control moves to another task **only**
   inside a call that waits: sleep, HTTP, WebSocket and socket receives, queue
   pops, process reads. Code between two such calls is atomic, so globals need no
