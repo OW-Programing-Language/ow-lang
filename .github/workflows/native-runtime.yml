@@ -1,0 +1,33 @@
+name: OW native runtime
+on:
+  push:
+    branches: [main]
+    paths: ['native-system/**', 'src/**', 'pom.xml', '.github/workflows/native-runtime.yml']
+  pull_request:
+    paths: ['native-system/**', 'src/**', 'pom.xml', '.github/workflows/native-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie # first Debian whose libcurl has WebSocket support
+      options: --security-opt seccomp=unconfined # ThreadSanitizer turns address randomisation off
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ['address,undefined', 'thread']
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git maven openjdk-21-jdk-headless clang libclang-rt-dev pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev libpcre2-dev
+      - uses: actions/checkout@v4
+      - run: mvn -B -ntp -DskipTests package
+      - run: |
+          java -jar target/OwIDE.jar llvm native-system/runtime_smoke.ow /tmp/runtime.ll
+          clang -std=gnu11 -g -O1 -Wall -Wextra -Werror -Wno-override-module -fsanitize=${{ matrix.sanitizer }} /tmp/runtime.ll \
+            native-system/ow_runtime*.c native-system/ow_system*.c \
+            $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8) -lm -lpthread -o /tmp/runtime
+          cd "$(mktemp -d)"
+          timeout 120 /tmp/runtime

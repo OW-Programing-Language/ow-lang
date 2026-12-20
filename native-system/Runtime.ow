@@ -1,0 +1,517 @@
+import "System.ow"
+
+# Native runtime: link ow_runtime.c, ow_runtime_data.c, ow_runtime_net.c and
+# ow_system_extra.c. See docs/native-runtime.md for ownership and task rules.
+
+# Tasks, queues, time, files, processes
+extern fn ow_rt_pool_mark() -> int
+extern fn ow_rt_pool_release(mark int) -> int
+extern fn ow_rt_start() -> int
+extern fn ow_rt_spawn(body callback_int, payload string) -> int
+extern fn ow_rt_payload() -> ptr
+extern fn ow_rt_tasks() -> int
+extern fn ow_rt_stopping() -> int
+extern fn ow_rt_request_stop() -> int
+extern fn ow_rt_sleep(ms float) -> int
+extern fn ow_rt_exit(code int) -> int
+extern fn ow_rt_queue_push(name string, text string) -> int
+extern fn ow_rt_queue_pop(name string, timeout_ms float) -> ptr
+extern fn ow_rt_queue_size(name string) -> int
+extern fn ow_rt_queue_clear(name string) -> int
+extern fn ow_rt_time() -> float
+extern fn ow_rt_time_format(unix_time float, layout string, zone string) -> ptr
+extern fn ow_rt_time_rfc3339(unix_time float, zone string) -> ptr
+extern fn ow_rt_time_parse(value string) -> float
+extern fn ow_rt_args() -> ptr
+extern fn ow_rt_log(level string, message string) -> int
+extern fn ow_rt_random(bound int) -> int
+extern fn ow_rt_mkdirs(path string) -> int
+extern fn ow_rt_exists(path string) -> int
+extern fn ow_rt_file_size(path string) -> float
+extern fn ow_rt_remove(path string) -> int
+extern fn ow_rt_rename(left string, right string) -> int
+extern fn ow_rt_file_blob(path string, max_bytes int) -> ptr
+extern fn ow_rt_write_blob(path string, blob ptr, permissions int) -> int
+extern fn ow_rt_list(path string) -> ptr
+extern fn ow_rt_proc_spawn(argv_json ptr, with_stdin int, merge_stderr int) -> ptr
+extern fn ow_rt_proc_read(handle ptr, limit int, timeout_ms float) -> ptr
+extern fn ow_rt_proc_write(handle ptr, blob ptr) -> int
+extern fn ow_rt_proc_close_stdin(handle ptr) -> int
+extern fn ow_rt_proc_kill(handle ptr) -> int
+extern fn ow_rt_proc_close(handle ptr) -> int
+
+# JSON, YAML, bytes, crypto, text, regular expressions, SQLite
+extern fn ow_rt_json_parse(text string) -> ptr
+extern fn ow_rt_json_object() -> ptr
+extern fn ow_rt_json_array() -> ptr
+extern fn ow_rt_json_retain(doc ptr) -> ptr
+extern fn ow_rt_json_release(doc ptr) -> int
+extern fn ow_rt_json_copy(doc ptr) -> ptr
+extern fn ow_rt_json_kind(doc ptr) -> ptr
+extern fn ow_rt_json_get(doc ptr, key string) -> ptr
+extern fn ow_rt_json_item(doc ptr, index int) -> ptr
+extern fn ow_rt_json_has(doc ptr, key string) -> int
+extern fn ow_rt_json_size(doc ptr) -> int
+extern fn ow_rt_json_keys(doc ptr) -> ptr
+extern fn ow_rt_json_as_text(doc ptr) -> ptr
+extern fn ow_rt_json_as_float(doc ptr) -> float
+extern fn ow_rt_json_as_int(doc ptr) -> int
+extern fn ow_rt_json_as_bool(doc ptr) -> int
+extern fn ow_rt_json_text(value string) -> ptr
+extern fn ow_rt_json_int(value int) -> ptr
+extern fn ow_rt_json_bool(value int) -> ptr
+extern fn ow_rt_json_float(value float) -> ptr
+extern fn ow_rt_json_set(doc ptr, key string, value ptr) -> int
+extern fn ow_rt_json_push(doc ptr, value ptr) -> int
+extern fn ow_rt_json_put(doc ptr, index int, value ptr) -> int
+extern fn ow_rt_json_remove(doc ptr, key string) -> int
+extern fn ow_rt_json_remove_at(doc ptr, index int) -> int
+extern fn ow_rt_json_write(doc ptr, pretty int) -> ptr
+extern fn ow_rt_json_equal(left ptr, right ptr) -> int
+extern fn ow_rt_yaml_parse(text string) -> ptr
+extern fn ow_rt_blob_new() -> ptr
+extern fn ow_rt_blob_text(value string) -> ptr
+extern fn ow_rt_blob_size(handle ptr) -> int
+extern fn ow_rt_blob_append(handle ptr, other ptr) -> int
+extern fn ow_rt_blob_append_text(handle ptr, value string) -> int
+extern fn ow_rt_blob_append_int(handle ptr, value int, width int, big int) -> int
+extern fn ow_rt_blob_int(handle ptr, start int, width int, big int) -> int
+extern fn ow_rt_blob_slice(handle ptr, start int, count int) -> ptr
+extern fn ow_rt_blob_as_text(handle ptr) -> ptr
+extern fn ow_rt_blob_hex(handle ptr) -> ptr
+extern fn ow_rt_blob_base64(handle ptr, url_safe int) -> ptr
+extern fn ow_rt_blob_from_base64(value string) -> ptr
+extern fn ow_rt_blob_random(count int) -> ptr
+extern fn ow_rt_digest(algorithm string, handle ptr) -> ptr
+extern fn ow_rt_hmac(algorithm string, key ptr, handle ptr) -> ptr
+extern fn ow_rt_secret_equal(left string, right string) -> int
+extern fn ow_rt_ed25519_sign(key ptr, message ptr) -> ptr
+extern fn ow_rt_ed25519_verify(key ptr, message ptr, signature ptr) -> int
+extern fn ow_rt_es256_sign(pem string, message ptr) -> ptr
+extern fn ow_rt_text_size(value string) -> int
+extern fn ow_rt_text_runes(value string) -> int
+extern fn ow_rt_text_find(value string, part string, start int) -> int
+extern fn ow_rt_text_find_last(value string, part string) -> int
+extern fn ow_rt_text_sub(value string, start int, count int) -> ptr
+extern fn ow_rt_text_sub_runes(value string, start int, count int) -> ptr
+extern fn ow_rt_text_lower(value string) -> ptr
+extern fn ow_rt_text_upper(value string) -> ptr
+extern fn ow_rt_text_trim(value string, characters string) -> ptr
+extern fn ow_rt_text_replace(value string, old_text string, new_text string) -> ptr
+extern fn ow_rt_text_split(value string, sep string) -> ptr
+extern fn ow_rt_text_fields(value string) -> ptr
+extern fn ow_rt_text_join(items ptr, sep string) -> ptr
+extern fn ow_rt_text_compare(left string, right string) -> int
+extern fn ow_rt_text_is_int(value string) -> int
+extern fn ow_rt_text_to_int(value string) -> int
+extern fn ow_rt_text_is_float(value string) -> int
+extern fn ow_rt_text_to_float(value string) -> float
+extern fn ow_rt_text_fixed(value float, decimals int) -> ptr
+extern fn ow_rt_text_pad(value int, width int) -> ptr
+extern fn ow_rt_text_rune(code int) -> ptr
+extern fn ow_rt_text_rune_at(value string, start int) -> int
+extern fn ow_rt_url_encode(value string) -> ptr
+extern fn ow_rt_url_decode(value string) -> ptr
+extern fn ow_rt_bits_has(value string, mask string) -> int
+extern fn ow_rt_bits_or(left string, right string) -> ptr
+extern fn ow_rt_bits_clear(left string, right string) -> ptr
+extern fn ow_rt_id_compare(left string, right string) -> int
+extern fn ow_rt_snowflake_time(id string) -> float
+extern fn ow_rt_re_valid(pattern string) -> int
+extern fn ow_rt_re_find(pattern string, text string, limit int) -> ptr
+extern fn ow_rt_re_test(pattern string, text string) -> int
+extern fn ow_rt_re_replace(pattern string, text string, replacement string) -> ptr
+extern fn ow_rt_db_open(path string) -> ptr
+extern fn ow_rt_db_query(db ptr, sql string, params ptr) -> ptr
+extern fn ow_rt_db_error(db ptr) -> ptr
+extern fn ow_rt_db_changes(db ptr) -> int
+extern fn ow_rt_db_last_id(db ptr) -> ptr
+extern fn ow_rt_db_close(db ptr) -> int
+
+# HTTP, WebSocket, TCP, UDP
+extern fn ow_rt_http(method string, url string, headers string, body ptr, options ptr) -> ptr
+extern fn ow_rt_http_status(handle ptr) -> int
+extern fn ow_rt_http_error(handle ptr) -> ptr
+extern fn ow_rt_http_body(handle ptr) -> ptr
+extern fn ow_rt_http_blob(handle ptr) -> ptr
+extern fn ow_rt_http_header(handle ptr, name string) -> ptr
+extern fn ow_rt_form() -> ptr
+extern fn ow_rt_form_add(handle ptr, name string, file string, kind string, blob ptr) -> int
+extern fn ow_rt_http_form(method string, url string, headers string, form ptr, options ptr) -> ptr
+extern fn ow_rt_ws_connect(url string, headers string, timeout_ms int) -> ptr
+extern fn ow_rt_ws_send(handle ptr, text string) -> int
+extern fn ow_rt_ws_send_blob(handle ptr, blob ptr) -> int
+extern fn ow_rt_ws_receive(handle ptr, timeout_ms float) -> int
+extern fn ow_rt_ws_text(handle ptr) -> ptr
+extern fn ow_rt_ws_blob(handle ptr) -> ptr
+extern fn ow_rt_ws_code(handle ptr) -> int
+extern fn ow_rt_ws_shutdown(handle ptr, code int) -> int
+extern fn ow_rt_ws_close(handle ptr, code int) -> int
+extern fn ow_rt_serve(host string, port int, max_body int) -> ptr
+extern fn ow_rt_serve_port(handle ptr) -> int
+extern fn ow_rt_serve_next(handle ptr, timeout_ms float) -> ptr
+extern fn ow_rt_request_share(handle ptr) -> ptr
+extern fn ow_rt_request_adopt(token string) -> ptr
+extern fn ow_rt_request_method(handle ptr) -> ptr
+extern fn ow_rt_request_path(handle ptr) -> ptr
+extern fn ow_rt_request_query(handle ptr) -> ptr
+extern fn ow_rt_request_peer(handle ptr) -> ptr
+extern fn ow_rt_request_header(handle ptr, name string) -> ptr
+extern fn ow_rt_request_body(handle ptr) -> ptr
+extern fn ow_rt_request_reply(handle ptr, status int, kind string, blob ptr) -> int
+extern fn ow_rt_request_websocket(handle ptr) -> ptr
+extern fn ow_rt_tcp_connect(host string, port int, timeout_ms int) -> ptr
+extern fn ow_rt_udp_connect(host string, port int) -> ptr
+extern fn ow_rt_sock_send(handle ptr, blob ptr) -> int
+extern fn ow_rt_sock_receive(handle ptr, limit int, exact int, timeout_ms float) -> ptr
+extern fn ow_rt_sock_close(handle ptr) -> int
+
+# Tasks, queues, time, files, processes
+fn pool_mark() -> int:
+  return: ow_rt_pool_mark()
+fn pool_release(mark int) -> int:
+  return: ow_rt_pool_release(mark)
+fn runtime_start() -> int:
+  return: ow_rt_start()
+fn task_payload() -> string:
+  return: system_text(ow_rt_payload())
+fn task_count() -> int:
+  return: ow_rt_tasks()
+fn runtime_stopping() -> int:
+  return: ow_rt_stopping()
+fn runtime_stop() -> int:
+  return: ow_rt_request_stop()
+fn task_sleep(ms float) -> int:
+  return: ow_rt_sleep(ms)
+fn process_exit(code int) -> int:
+  return: ow_rt_exit(code)
+fn queue_push(name string, text string) -> int:
+  return: ow_rt_queue_push(name, text)
+fn queue_pop(name string, timeout_ms float) -> string:
+  return: system_text(ow_rt_queue_pop(name, timeout_ms))
+fn queue_size(name string) -> int:
+  return: ow_rt_queue_size(name)
+fn queue_clear(name string) -> int:
+  return: ow_rt_queue_clear(name)
+fn time_now() -> float:
+  return: ow_rt_time()
+fn time_format(unix_time float, layout string, zone string) -> string:
+  return: system_text(ow_rt_time_format(unix_time, layout, zone))
+fn time_rfc3339(unix_time float, zone string) -> string:
+  return: system_text(ow_rt_time_rfc3339(unix_time, zone))
+fn time_parse(value string) -> float:
+  return: ow_rt_time_parse(value)
+fn process_args() -> ptr:
+  return: ow_rt_args()
+fn log_line(level string, message string) -> int:
+  return: ow_rt_log(level, message)
+fn random_int(bound int) -> int:
+  return: ow_rt_random(bound)
+fn file_mkdirs(path string) -> int:
+  return: ow_rt_mkdirs(path)
+fn file_exists(path string) -> int:
+  return: ow_rt_exists(path)
+fn file_size(path string) -> float:
+  return: ow_rt_file_size(path)
+fn file_remove(path string) -> int:
+  return: ow_rt_remove(path)
+fn file_rename(left string, right string) -> int:
+  return: ow_rt_rename(left, right)
+fn file_blob(path string, max_bytes int) -> ptr:
+  return: ow_rt_file_blob(path, max_bytes)
+fn file_write_blob(path string, blob ptr, permissions int) -> int:
+  return: ow_rt_write_blob(path, blob, permissions)
+fn file_list(path string) -> ptr:
+  return: ow_rt_list(path)
+fn proc_spawn(argv_json ptr, with_stdin int, merge_stderr int) -> ptr:
+  return: ow_rt_proc_spawn(argv_json, with_stdin, merge_stderr)
+fn proc_read(handle ptr, limit int, timeout_ms float) -> ptr:
+  return: ow_rt_proc_read(handle, limit, timeout_ms)
+fn proc_write(handle ptr, blob ptr) -> int:
+  return: ow_rt_proc_write(handle, blob)
+fn proc_close_stdin(handle ptr) -> int:
+  return: ow_rt_proc_close_stdin(handle)
+fn proc_kill(handle ptr) -> int:
+  return: ow_rt_proc_kill(handle)
+fn proc_close(handle ptr) -> int:
+  return: ow_rt_proc_close(handle)
+
+# JSON, YAML, bytes, crypto, text, regular expressions, SQLite
+fn json_parse(text string) -> ptr:
+  return: ow_rt_json_parse(text)
+fn json_object() -> ptr:
+  return: ow_rt_json_object()
+fn json_array() -> ptr:
+  return: ow_rt_json_array()
+fn json_retain(doc ptr) -> ptr:
+  return: ow_rt_json_retain(doc)
+fn json_release(doc ptr) -> int:
+  return: ow_rt_json_release(doc)
+fn json_copy(doc ptr) -> ptr:
+  return: ow_rt_json_copy(doc)
+fn json_kind(doc ptr) -> string:
+  return: system_text(ow_rt_json_kind(doc))
+fn json_get(doc ptr, key string) -> ptr:
+  return: ow_rt_json_get(doc, key)
+fn json_item(doc ptr, index int) -> ptr:
+  return: ow_rt_json_item(doc, index)
+fn json_has(doc ptr, key string) -> int:
+  return: ow_rt_json_has(doc, key)
+fn json_size(doc ptr) -> int:
+  return: ow_rt_json_size(doc)
+fn json_keys(doc ptr) -> ptr:
+  return: ow_rt_json_keys(doc)
+fn json_as_text(doc ptr) -> string:
+  return: system_text(ow_rt_json_as_text(doc))
+fn json_as_float(doc ptr) -> float:
+  return: ow_rt_json_as_float(doc)
+fn json_as_int(doc ptr) -> int:
+  return: ow_rt_json_as_int(doc)
+fn json_as_bool(doc ptr) -> int:
+  return: ow_rt_json_as_bool(doc)
+fn json_text(value string) -> ptr:
+  return: ow_rt_json_text(value)
+fn json_int(value int) -> ptr:
+  return: ow_rt_json_int(value)
+fn json_bool(value int) -> ptr:
+  return: ow_rt_json_bool(value)
+fn json_float(value float) -> ptr:
+  return: ow_rt_json_float(value)
+fn json_set(doc ptr, key string, value ptr) -> int:
+  return: ow_rt_json_set(doc, key, value)
+fn json_push(doc ptr, value ptr) -> int:
+  return: ow_rt_json_push(doc, value)
+fn json_put(doc ptr, index int, value ptr) -> int:
+  return: ow_rt_json_put(doc, index, value)
+fn json_remove(doc ptr, key string) -> int:
+  return: ow_rt_json_remove(doc, key)
+fn json_remove_at(doc ptr, index int) -> int:
+  return: ow_rt_json_remove_at(doc, index)
+fn json_write(doc ptr, pretty int) -> string:
+  return: system_text(ow_rt_json_write(doc, pretty))
+fn json_equal(left ptr, right ptr) -> int:
+  return: ow_rt_json_equal(left, right)
+fn yaml_parse(text string) -> ptr:
+  return: ow_rt_yaml_parse(text)
+fn blob_new() -> ptr:
+  return: ow_rt_blob_new()
+fn blob_text(value string) -> ptr:
+  return: ow_rt_blob_text(value)
+fn blob_size(handle ptr) -> int:
+  return: ow_rt_blob_size(handle)
+fn blob_append(handle ptr, other ptr) -> int:
+  return: ow_rt_blob_append(handle, other)
+fn blob_append_text(handle ptr, value string) -> int:
+  return: ow_rt_blob_append_text(handle, value)
+fn blob_append_int(handle ptr, value int, width int, big int) -> int:
+  return: ow_rt_blob_append_int(handle, value, width, big)
+fn blob_int(handle ptr, start int, width int, big int) -> int:
+  return: ow_rt_blob_int(handle, start, width, big)
+fn blob_slice(handle ptr, start int, count int) -> ptr:
+  return: ow_rt_blob_slice(handle, start, count)
+fn blob_as_text(handle ptr) -> string:
+  return: system_text(ow_rt_blob_as_text(handle))
+fn blob_hex(handle ptr) -> string:
+  return: system_text(ow_rt_blob_hex(handle))
+fn blob_base64(handle ptr, url_safe int) -> string:
+  return: system_text(ow_rt_blob_base64(handle, url_safe))
+fn blob_from_base64(value string) -> ptr:
+  return: ow_rt_blob_from_base64(value)
+fn blob_random(count int) -> ptr:
+  return: ow_rt_blob_random(count)
+fn crypto_digest(algorithm string, handle ptr) -> ptr:
+  return: ow_rt_digest(algorithm, handle)
+fn crypto_hmac(algorithm string, key ptr, handle ptr) -> ptr:
+  return: ow_rt_hmac(algorithm, key, handle)
+fn crypto_equal(left string, right string) -> int:
+  return: ow_rt_secret_equal(left, right)
+fn crypto_ed25519_sign(key ptr, message ptr) -> ptr:
+  return: ow_rt_ed25519_sign(key, message)
+fn crypto_ed25519_verify(key ptr, message ptr, signature ptr) -> int:
+  return: ow_rt_ed25519_verify(key, message, signature)
+fn crypto_es256_sign(pem string, message ptr) -> ptr:
+  return: ow_rt_es256_sign(pem, message)
+fn text_size(value string) -> int:
+  return: ow_rt_text_size(value)
+fn text_runes(value string) -> int:
+  return: ow_rt_text_runes(value)
+fn text_find(value string, part string, start int) -> int:
+  return: ow_rt_text_find(value, part, start)
+fn text_find_last(value string, part string) -> int:
+  return: ow_rt_text_find_last(value, part)
+fn text_sub(value string, start int, count int) -> string:
+  return: system_text(ow_rt_text_sub(value, start, count))
+fn text_sub_runes(value string, start int, count int) -> string:
+  return: system_text(ow_rt_text_sub_runes(value, start, count))
+fn text_lower(value string) -> string:
+  return: system_text(ow_rt_text_lower(value))
+fn text_upper(value string) -> string:
+  return: system_text(ow_rt_text_upper(value))
+fn text_trim(value string, characters string) -> string:
+  return: system_text(ow_rt_text_trim(value, characters))
+fn text_replace(value string, old_text string, new_text string) -> string:
+  return: system_text(ow_rt_text_replace(value, old_text, new_text))
+fn text_split(value string, sep string) -> ptr:
+  return: ow_rt_text_split(value, sep)
+fn text_fields(value string) -> ptr:
+  return: ow_rt_text_fields(value)
+fn text_join(items ptr, sep string) -> string:
+  return: system_text(ow_rt_text_join(items, sep))
+fn text_compare(left string, right string) -> int:
+  return: ow_rt_text_compare(left, right)
+fn text_is_int(value string) -> int:
+  return: ow_rt_text_is_int(value)
+fn text_to_int(value string) -> int:
+  return: ow_rt_text_to_int(value)
+fn text_is_float(value string) -> int:
+  return: ow_rt_text_is_float(value)
+fn text_to_float(value string) -> float:
+  return: ow_rt_text_to_float(value)
+fn text_fixed(value float, decimals int) -> string:
+  return: system_text(ow_rt_text_fixed(value, decimals))
+fn text_pad(value int, width int) -> string:
+  return: system_text(ow_rt_text_pad(value, width))
+fn text_rune(code int) -> string:
+  return: system_text(ow_rt_text_rune(code))
+fn text_rune_at(value string, start int) -> int:
+  return: ow_rt_text_rune_at(value, start)
+fn url_encode(value string) -> string:
+  return: system_text(ow_rt_url_encode(value))
+fn url_decode(value string) -> string:
+  return: system_text(ow_rt_url_decode(value))
+fn bits_has(value string, mask string) -> int:
+  return: ow_rt_bits_has(value, mask)
+fn bits_or(left string, right string) -> string:
+  return: system_text(ow_rt_bits_or(left, right))
+fn bits_clear(left string, right string) -> string:
+  return: system_text(ow_rt_bits_clear(left, right))
+fn id_compare(left string, right string) -> int:
+  return: ow_rt_id_compare(left, right)
+fn snowflake_time(id string) -> float:
+  return: ow_rt_snowflake_time(id)
+fn regex_valid(pattern string) -> int:
+  return: ow_rt_re_valid(pattern)
+fn regex_find(pattern string, text string, limit int) -> ptr:
+  return: ow_rt_re_find(pattern, text, limit)
+fn regex_test(pattern string, text string) -> int:
+  return: ow_rt_re_test(pattern, text)
+fn regex_replace(pattern string, text string, replacement string) -> string:
+  return: system_text(ow_rt_re_replace(pattern, text, replacement))
+fn db_open(path string) -> ptr:
+  return: ow_rt_db_open(path)
+fn db_query(db ptr, sql string, params ptr) -> ptr:
+  return: ow_rt_db_query(db, sql, params)
+fn db_error(db ptr) -> string:
+  return: system_text(ow_rt_db_error(db))
+fn db_changes(db ptr) -> int:
+  return: ow_rt_db_changes(db)
+fn db_last_id(db ptr) -> string:
+  return: system_text(ow_rt_db_last_id(db))
+fn db_close(db ptr) -> int:
+  return: ow_rt_db_close(db)
+
+# HTTP, WebSocket, TCP, UDP
+fn http_request(method string, url string, headers string, body ptr, options ptr) -> ptr:
+  return: ow_rt_http(method, url, headers, body, options)
+fn http_status(handle ptr) -> int:
+  return: ow_rt_http_status(handle)
+fn http_error(handle ptr) -> string:
+  return: system_text(ow_rt_http_error(handle))
+fn http_body(handle ptr) -> string:
+  return: system_text(ow_rt_http_body(handle))
+fn http_blob(handle ptr) -> ptr:
+  return: ow_rt_http_blob(handle)
+fn http_header(handle ptr, name string) -> string:
+  return: system_text(ow_rt_http_header(handle, name))
+fn http_form_new() -> ptr:
+  return: ow_rt_form()
+fn http_form_add(handle ptr, name string, file string, kind string, blob ptr) -> int:
+  return: ow_rt_form_add(handle, name, file, kind, blob)
+fn http_request_form(method string, url string, headers string, form ptr, options ptr) -> ptr:
+  return: ow_rt_http_form(method, url, headers, form, options)
+fn ws_connect(url string, headers string, timeout_ms int) -> ptr:
+  return: ow_rt_ws_connect(url, headers, timeout_ms)
+fn ws_send(handle ptr, text string) -> int:
+  return: ow_rt_ws_send(handle, text)
+fn ws_send_blob(handle ptr, blob ptr) -> int:
+  return: ow_rt_ws_send_blob(handle, blob)
+fn ws_receive(handle ptr, timeout_ms float) -> int:
+  return: ow_rt_ws_receive(handle, timeout_ms)
+fn ws_text(handle ptr) -> string:
+  return: system_text(ow_rt_ws_text(handle))
+fn ws_blob(handle ptr) -> ptr:
+  return: ow_rt_ws_blob(handle)
+fn ws_code(handle ptr) -> int:
+  return: ow_rt_ws_code(handle)
+fn ws_shutdown(handle ptr, code int) -> int:
+  return: ow_rt_ws_shutdown(handle, code)
+fn ws_close(handle ptr, code int) -> int:
+  return: ow_rt_ws_close(handle, code)
+fn http_listen(host string, port int, max_body int) -> ptr:
+  return: ow_rt_serve(host, port, max_body)
+fn http_listen_port(handle ptr) -> int:
+  return: ow_rt_serve_port(handle)
+fn http_next(handle ptr, timeout_ms float) -> ptr:
+  return: ow_rt_serve_next(handle, timeout_ms)
+fn request_share(handle ptr) -> string:
+  return: system_text(ow_rt_request_share(handle))
+fn request_adopt(token string) -> ptr:
+  return: ow_rt_request_adopt(token)
+fn request_method(handle ptr) -> string:
+  return: system_text(ow_rt_request_method(handle))
+fn request_path(handle ptr) -> string:
+  return: system_text(ow_rt_request_path(handle))
+fn request_query(handle ptr) -> string:
+  return: system_text(ow_rt_request_query(handle))
+fn request_peer(handle ptr) -> string:
+  return: system_text(ow_rt_request_peer(handle))
+fn request_header(handle ptr, name string) -> string:
+  return: system_text(ow_rt_request_header(handle, name))
+fn request_body(handle ptr) -> ptr:
+  return: ow_rt_request_body(handle)
+fn request_reply(handle ptr, status int, kind string, blob ptr) -> int:
+  return: ow_rt_request_reply(handle, status, kind, blob)
+fn request_websocket(handle ptr) -> ptr:
+  return: ow_rt_request_websocket(handle)
+fn tcp_connect(host string, port int, timeout_ms int) -> ptr:
+  return: ow_rt_tcp_connect(host, port, timeout_ms)
+fn udp_connect(host string, port int) -> ptr:
+  return: ow_rt_udp_connect(host, port)
+fn sock_send(handle ptr, blob ptr) -> int:
+  return: ow_rt_sock_send(handle, blob)
+fn sock_receive(handle ptr, limit int, exact int, timeout_ms float) -> ptr:
+  return: ow_rt_sock_receive(handle, limit, exact, timeout_ms)
+fn sock_close(handle ptr) -> int:
+  return: ow_rt_sock_close(handle)
+
+# Shorthand for objects: missing keys and other types read as "", 0 or 0.0.
+fn json_string(doc ptr, key string) -> string:
+  return: json_as_text(json_get(doc, key))
+fn json_number(doc ptr, key string) -> int:
+  return: json_as_int(json_get(doc, key))
+fn json_decimal(doc ptr, key string) -> float:
+  return: json_as_float(json_get(doc, key))
+fn json_flag(doc ptr, key string) -> int:
+  return: json_as_bool(json_get(doc, key))
+fn json_set_text(doc ptr, key string, value string) -> int:
+  return: json_set(doc, key, json_text(value))
+fn json_set_int(doc ptr, key string, value int) -> int:
+  return: json_set(doc, key, json_int(value))
+fn json_set_bool(doc ptr, key string, value int) -> int:
+  return: json_set(doc, key, json_bool(value))
+fn json_set_float(doc ptr, key string, value float) -> int:
+  return: json_set(doc, key, json_float(value))
+fn json_push_text(doc ptr, value string) -> int:
+  return: json_push(doc, json_text(value))
+
+# Text with a body and the default limits (30 s, 16 MiB, no redirects).
+fn http_text(method string, url string, headers string, body string) -> ptr:
+  if: body == ""
+    return: http_request(method, url, headers, native_null(), native_null())
+  return: http_request(method, url, headers, blob_text(body), native_null())
+fn request_reply_text(handle ptr, status int, kind string, body string) -> int:
+  return: request_reply(handle, status, kind, blob_text(body))
+fn file_text(path string, max_bytes int) -> string:
+  return: blob_as_text(file_blob(path, max_bytes))
+fn file_write(path string, body string) -> int:
+  return: file_write_blob(path, blob_text(body), 420)

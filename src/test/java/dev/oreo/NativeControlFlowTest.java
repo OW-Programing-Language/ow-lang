@@ -38,6 +38,11 @@ public class NativeControlFlowTest {
         assertTrue(ll.contains("logic.end."));
     }
 
+    @Test public void carriageReturnIsAnEscape() {
+        assertEquals("3\n", run(parse("main:\n  print: len(\"a\\r\\n\")\n")));
+        assertTrue(ir("main:\n  print: \"a\\r\\n\"\n").contains("a\\0D\\0A"));
+    }
+
     @Test public void managedGlobalsAreRetainedAndReleased() {
         String ll = ir("global g string: \"a\" + \"b\"\nfn f(v string) -> int:\n  set g: v\n  return: 0\nmain:\n  call: f(g)\n");
         assertTrue(ll.contains("@__ow_global_g = internal global %ow.string zeroinitializer"));

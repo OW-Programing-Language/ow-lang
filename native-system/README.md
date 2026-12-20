@@ -27,3 +27,7 @@ The smoke test checks local YAML, randomness, prepared SQLite parameters, manage
 ## Phase 2 generic native services (POSIX)
 
 Import Extra.ow and additionally link ow_system_extra.c and json-c (Ubuntu: libjson-c-dev). Provides bounded text file reads, exclusive first-run writes, directory creation, environment access, integer formatting/parsing, monotonic clock, IANA-zone local date, UTC timestamp, strict JSON parsing/quoting, and bounded sleep. JSON roots are owned; children borrow root lifetime. Owned text results must be freed with ow_sys_free or system_owned_text. The timezone function temporarily modifies the process TZ, so use only in the single-threaded native execution model. No application-specific logic or JVM runtime is involved. Windows compatibility and full high-level language lowering are not included.
+
+## Runtime.ow
+
+Tasks, HTTP server and client, WebSocket, JSON, text, crypto, files and processes for complete native programs: see [docs/native-runtime.md](../docs/native-runtime.md).
