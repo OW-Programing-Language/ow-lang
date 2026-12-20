@@ -151,6 +151,12 @@ fn test_text() -> int:
   set hits: regex_find("(?i)https?://([a-z.]+)(/\\S*)?", "see HTTP://Foo.com/x and https://bar.org", 0)
   call: same(json_write(hits, 0), "[[\"HTTP://Foo.com/x\",\"Foo.com\",\"/x\"],[\"https://bar.org\",\"bar.org\",\"\"]]", "regex")
   call: check(json_size(regex_find("x*", "aé", 0)) == 3, "empty matches advance by character")
+  # A long repetition must not turn into "no match".
+  set chain: "a."
+  while: len(chain) < 60000
+    set chain: chain + chain
+  call: check(json_size(regex_find("^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+com$", chain + "com", 0)) == 1, "long match")
+  call: check(regex_replace("^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+com$", chain + "com", "x") == "x", "long replace")
   call: same(regex_replace("(\\w+)@(\\w+)", "me@here", "$2 at $1"), "here at me", "regex replace")
   call: check(not regex_valid("(") and regex_test("^\\p{L}+$", "École"), "regex validity")
   call: same(bits_or("8", "1099511627776"), "1099511627784", "permission bits")
@@ -304,6 +310,7 @@ fn test_http() -> int:
   call: same(http_body(reply), "{\"method\":\"POST\",\"query\":\"a=1&b=2\",\"header\":\"yes\",\"body\":\"héllo\"}", "echo")
   call: same(http_header(reply, "content-type"), "application/json", "response header")
   call: check(http_status(http_text("GET", base + "/nope", "", "")) == 404, "not found")
+  call: check(http_status(http_text("GET", base + "/x/../echo", "", "")) == 404, "paths are sent as written")
   call: check(http_status(http_text("GET", base + "/forgotten", "", "")) == 500, "unanswered request")
   set many: blob_new()
   while: blob_size(many) < 100001
