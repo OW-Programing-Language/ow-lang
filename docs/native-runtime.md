@@ -23,9 +23,22 @@ Link the generated IR with the C files and libraries:
 
 ```sh
 java -jar OwIDE.jar llvm main.ow main.ll
-clang -O2 main.ll native-system/ow_runtime*.c native-system/ow_system*.c \
+clang -O2 main.ll native-system/ow_runtime{,_data,_net}.c native-system/ow_system*.c \
   $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8) -lm -lpthread -o main
 ```
+
+### Optional parts
+
+A program that imports one of these also links its C file and library. Nothing else
+depends on them.
+
+| Import | Link | Debian package | Service |
+|---|---|---|---|
+| `Amqp.ow` | `ow_runtime_amqp.c`, `pkg-config librabbitmq` | `librabbitmq-dev` | AMQP 0-9-1 client for RabbitMQ |
+| `Mongo.ow` | `ow_runtime_mongo.c`, `pkg-config libmongoc-1.0` | `libmongoc-dev` | MongoDB client |
+
+`native-system/optional_smoke.sh amqp|mongo` builds their tests that way and runs
+them against a real server.
 
 ## Tasks
 
@@ -43,26 +56,19 @@ clang -O2 main.ll native-system/ow_runtime*.c native-system/ow_system*.c \
 - `queue_push`/`queue_pop` pass text between tasks and wake the waiter.
 - SIGINT and SIGTERM set `runtime_stopping()`; the program decides how to stop.
 
-## Voice (optional)
+## Voice
 
-`native-system/Voice.ow` sends Opus audio over encrypted RTP as Discord's voice
-servers expect it: address discovery, `aead_aes256_gcm_rtpsize` and
+`Voice.ow` sends Opus audio over encrypted RTP as Discord's voice servers expect
+it: address discovery, `aead_aes256_gcm_rtpsize` and
 `aead_xchacha20_poly1305_rtpsize`, and the DAVE end-to-end encryption of a
 member that joins by invitation. A thread of its own sends one packet every
 20 ms, so busy OW code does not disturb the sound.
-
-Programs that import it need more flags; without them `ow_runtime_voice.c` is
-empty and needs no library:
-
-```sh
-clang ... -DOW_VOICE $(pkg-config --cflags --libs libsodium)
-```
 
 `voice_feed` takes Ogg Opus in pieces of any size, for example from
 `ffmpeg -c:a libopus -frame_duration 20 -f ogg pipe:1`. DAVE here trusts the
 voice gateway: it does not check the identity of the other members.
 
-`VoicePeer.ow` (`-DOW_VOICE_PEER`) is the receiving side, for tests only.
+`VoicePeer.ow` with `ow_runtime_voice_peer.c` is the receiving side, for tests.
 
 ## Who frees what
 
@@ -84,12 +90,44 @@ current task and are freed when it ends. Never free them yourself.
 | HTTP client | http and https, certificates verified, no redirects unless `redirects` is set, never from https to http; 30 s and 16 MiB by default (`timeout_ms`, `max_bytes`) |
 | HTTP server | one request per connection, 64 KiB of headers, 10 s to send the request, 128 at a time; chunked bodies are refused; TLS belongs in a reverse proxy |
 | WebSocket | whole messages up to 64 MiB; the client needs a libcurl built with WebSocket support (Debian 13 has it) |
+| TCP | `tcp_listen`/`tcp_accept` for servers; `sock_error()` tells why this task's last socket call failed |
 | Regular expressions | PCRE2 with its default backtracking limit; an expression that hits it counts as no match |
 | Processes | arguments are passed directly, never through a shell; stderr is dropped (0), merged into the output (1) or kept for `proc_errors` (2) |
 | Files | writes replace the file in one step, so a crash cannot truncate it |
 
+## RabbitMQ
+
+```ow
+set link: amqp_connect("amqps://user:password@host/vhost", 30000)
+call: amqp_exchange(link, "chat", "fanout", "")
+set queue: amqp_queue(link, "", "exclusive auto-delete")
+call: amqp_bind(link, queue, "chat", "")
+call: amqp_consume(link, queue, 1, 0)
+while: amqp_receive(link, -1.0) == 1
+  print: amqp_text(link)
+```
+
+- Several tasks may publish on one connection; only one may receive on it.
+- Heartbeats (10 s, `?heartbeat=` in the URL) are answered in the background, also
+  while no task uses the connection.
+- When the connection is lost, or the server refuses a request, calls fail and
+  `amqp_receive` returns -1. `amqp_error` tells why. `amqp_reconnect` connects the
+  same handle again; declare queues and consumers again after it.
+- `amqp_shutdown` ends a connection that other tasks may still hold; `amqp_close`
+  also frees the handle.
+- With `auto_ack` 1 messages wait in memory until received. Use 0 with a `prefetch`
+  and `amqp_ack` when none may be lost or when they arrive faster than you handle them.
+- `amqps` verifies the certificate; `?cacertfile=` names a private authority,
+  `certfile` and `keyfile` a client certificate.
+
+## MongoDB
+
+Documents are JSON values in MongoDB's extended form (`mongo_date` makes a date).
+A handle is a connection pool that any task may use. Calls return `native_null()` or
+-1 on failure and `mongo_error()` tells why.
+
 Text is UTF-8 without NUL; use blobs for other bytes. Failures return `""`,
 `-1`, status `0` or `native_null()`, never an exception.
 
-`native-system/runtime_smoke.ow` and `voice_smoke.ow` test all of this and run in CI
+`native-system/runtime_smoke.ow` tests all of this against itself and runs in CI
 under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer.

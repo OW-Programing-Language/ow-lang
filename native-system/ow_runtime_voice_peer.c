@@ -1,8 +1,7 @@
 /* OW native runtime, for tests only: the receiving side of a Discord voice server.
- * Empty unless compiled with -DOW_VOICE_PEER (together with -DOW_VOICE). It answers
+ * Link only with tests that import VoicePeer.ow, next to ow_runtime_voice.c. It answers
  * IP discovery, records and decrypts every packet with its arrival time, and plays
  * the member of a DAVE group who invites the client. */
-#ifdef OW_VOICE_PEER
 #include "ow_runtime_voice.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -260,6 +259,3 @@ void *ow_rt_voice_peer_welcome(void *h, const char *user, void *package) {
     pthread_mutex_unlock(&p->lock);
     return out;
 }
-#else
-typedef int ow_runtime_voice_peer_disabled;
-#endif

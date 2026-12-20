@@ -1,8 +1,7 @@
 /* OW native runtime, optional part: sends Opus audio to a Discord voice server.
- * Empty unless compiled with -DOW_VOICE; then it also needs libsodium and
- * OpenSSL 3.2 or newer. Each connection has a name, so any task can use it.
+ * Link only with programs that import Voice.ow. Needs libsodium and OpenSSL 3.2
+ * or newer. Each connection has a name, so any task can use it.
  * A sender thread paces the packets; it never touches OW values or the gate. */
-#ifdef OW_VOICE
 #include "ow_runtime_voice.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -628,6 +627,3 @@ int ow_rt_voice_dave_active(const char *name) {
     pthread_mutex_unlock(&v->lock);
     return on;
 }
-#else
-typedef int ow_runtime_voice_disabled;
-#endif

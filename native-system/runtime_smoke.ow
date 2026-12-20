@@ -99,7 +99,18 @@ fn fetch_slow(unused int) -> int:
   call: queue_push("slow", http_body(reply))
   return: 0
 
+# Returns while "late", set further down, still holds last round's text.
+fn early_return(n int) -> string:
+  set i: 0
+  while: i < n
+    if: i == 2
+      return: "done" + i
+    set late: "late" + i
+    set i: i + 1
+  return: ""
+
 fn test_tasks() -> int:
+  call: same(early_return(5), "done2", "early return from a loop")
   set i: 0
   while: i < 8
     call: ow_rt_spawn(native_callback("count_up"), "task " + i)
@@ -152,6 +163,7 @@ fn test_text() -> int:
   call: same(text_sub("hello", 1, 3) + text_sub("hello", 9, 1), "ell", "byte slice")
   call: same(text_lower("ÉCOLE ПРИВЕТ") + text_upper("straße"), "école приветSTRAßE", "case")
   call: same(text_trim("  a b \n", "") + text_trim("--x--", "-"), "a bx", "trim")
+  call: same("[" + text_trim(" 　 é  ", "") + text_trim(" ", "") + "]", "[é]", "trim Unicode blanks")
   call: same(text_replace("a.b.c", ".", "--"), "a--b--c", "replace")
   call: same(text_join(text_split("a,b,,c", ","), "|"), "a|b||c", "split")
   call: same(text_join(text_fields("  a  b\tc "), "|"), "a|b|c", "fields")
@@ -165,6 +177,12 @@ fn test_text() -> int:
   set hits: regex_find("(?i)https?://([a-z.]+)(/\\S*)?", "see HTTP://Foo.com/x and https://bar.org", 0)
   call: same(json_write(hits, 0), "[[\"HTTP://Foo.com/x\",\"Foo.com\",\"/x\"],[\"https://bar.org\",\"bar.org\",\"\"]]", "regex")
   call: check(json_size(regex_find("x*", "aé", 0)) == 3, "empty matches advance by character")
+  # A long repetition must not turn into "no match".
+  set chain: "a."
+  while: len(chain) < 60000
+    set chain: chain + chain
+  call: check(json_size(regex_find("^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+com$", chain + "com", 0)) == 1, "long match")
+  call: check(regex_replace("^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+com$", chain + "com", "x") == "x", "long replace")
   call: same(regex_replace("(\\w+)@(\\w+)", "me@here", "$2 at $1"), "here at me", "regex replace")
   call: check(not regex_valid("(") and regex_test("^\\p{L}+$", "École"), "regex validity")
   call: same(bits_or("8", "1099511627776"), "1099511627784", "permission bits")
@@ -232,6 +250,80 @@ fn test_crypto() -> int:
   call: check(random_int(10) < 10 and random_int(0) == -1 and blob_size(blob_random(16)) == 16, "random")
   return: 0
 
+# Runs a program and returns what it printed.
+fn run_tool(argv string) -> string:
+  set proc: proc_spawn(json_parse(argv), 0, 1)
+  set out: blob_new()
+  while: proc != native_null()
+    set part: proc_read(proc, 4096, 10000.0)
+    if: part == native_null()
+      break
+    if: blob_size(part) == 0
+      break
+    call: blob_append(out, part)
+  call: proc_close(proc)
+  return: blob_as_text(out)
+
+# One half of a JWS signature as an ASN.1 integer: no leading zeros, but one
+# before a high bit, which would mean a negative number.
+fn asn1_integer(half ptr) -> ptr:
+  set at: 0
+  while: at < 31 and blob_int(half, at, 1, 1) == 0
+    set at: at + 1
+  set digits: blob_new()
+  if: blob_int(half, at, 1, 1) > 127
+    call: blob_append_int(digits, 0, 1, 1)
+  call: blob_append(digits, blob_slice(half, at, 32 - at))
+  set out: blob_new()
+  call: blob_append_int(out, 2, 1, 1)
+  call: blob_append_int(out, blob_size(digits), 1, 1)
+  call: blob_append(out, digits)
+  return: out
+
+# OpenSSL's answer to a signature made by crypto_es256_sign.
+fn es256_verdict(message string, signature ptr) -> string:
+  set pair: asn1_integer(blob_slice(signature, 0, 32))
+  call: blob_append(pair, asn1_integer(blob_slice(signature, 32, 32)))
+  set der: blob_new()
+  call: blob_append_int(der, 48, 1, 1)
+  call: blob_append_int(der, blob_size(pair), 1, 1)
+  call: blob_append(der, pair)
+  call: file_write_blob("runtime-smoke/ec.sig", der, 384)
+  call: file_write("runtime-smoke/ec.txt", message)
+  return: text_trim(run_tool("[\"openssl\",\"dgst\",\"-sha256\",\"-verify\",\"runtime-smoke/ec.pub\",\"-signature\",\"runtime-smoke/ec.sig\",\"runtime-smoke/ec.txt\"]"), "")
+
+# The key is made for this run and checked by OpenSSL, not by the runtime.
+fn test_es256() -> int:
+  call: file_mkdirs("runtime-smoke")
+  call: run_tool("[\"openssl\",\"genpkey\",\"-algorithm\",\"EC\",\"-pkeyopt\",\"ec_paramgen_curve:prime256v1\",\"-out\",\"runtime-smoke/ec.pem\"]")
+  call: run_tool("[\"openssl\",\"pkey\",\"-in\",\"runtime-smoke/ec.pem\",\"-pubout\",\"-out\",\"runtime-smoke/ec.pub\"]")
+  set key: file_text("runtime-smoke/ec.pem", 10000)
+  call: check(text_find(key, "PRIVATE KEY", 0) > 0, "openssl made a key")
+  set i: 0
+  # Enough rounds to meet halves with a high bit and, at times, leading zeros.
+  while: i < 20
+    set message: "header.claims " + i
+    set signature: crypto_es256_sign(key, blob_text(message))
+    call: check(blob_size(signature) == 64, "es256 size")
+    call: same(es256_verdict(message, signature), "Verified OK", "es256 verify")
+    set i: i + 1
+  call: check(text_find(es256_verdict("header.other", signature), "failure", 0) >= 0, "es256 tamper")
+  # The older SEC1 form of the same key.
+  call: run_tool("[\"openssl\",\"ec\",\"-in\",\"runtime-smoke/ec.pem\",\"-out\",\"runtime-smoke/sec1.pem\"]")
+  set old: file_text("runtime-smoke/sec1.pem", 10000)
+  call: check(text_find(old, "BEGIN EC PRIVATE KEY", 0) >= 0, "sec1 key")
+  call: same(es256_verdict("sec1", crypto_es256_sign(old, blob_text("sec1"))), "Verified OK", "es256 with a sec1 key")
+  call: run_tool("[\"openssl\",\"genpkey\",\"-algorithm\",\"EC\",\"-pkeyopt\",\"ec_paramgen_curve:secp384r1\",\"-out\",\"runtime-smoke/p384.pem\"]")
+  call: check(crypto_es256_sign(file_text("runtime-smoke/p384.pem", 10000), blob_text("x")) == native_null(), "es256 refuses another curve")
+  call: check(crypto_es256_sign("not a key", blob_text("x")) == native_null() and crypto_es256_sign("", blob_text("x")) == native_null(), "es256 refuses a bad key")
+  set names: file_list("runtime-smoke")
+  set i: 0
+  while: i < json_size(names)
+    if: text_find(json_as_text(json_item(names, i)), "/", 0) < 0
+      call: file_remove("runtime-smoke/" + json_as_text(json_item(names, i)))
+    set i: i + 1
+  return: 0
+
 fn test_database() -> int:
   set db: db_open(":memory:")
   call: check(db_query(db, "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, score REAL)", native_null()) != native_null(), "create")
@@ -251,6 +343,7 @@ fn test_http() -> int:
   call: same(http_body(reply), "{\"method\":\"POST\",\"query\":\"a=1&b=2\",\"header\":\"yes\",\"body\":\"héllo\"}", "echo")
   call: same(http_header(reply, "content-type"), "application/json", "response header")
   call: check(http_status(http_text("GET", base + "/nope", "", "")) == 404, "not found")
+  call: check(http_status(http_text("GET", base + "/x/../echo", "", "")) == 404, "paths are sent as written")
   call: check(http_status(http_text("GET", base + "/forgotten", "", "")) == 500, "unanswered request")
   set many: blob_new()
   while: blob_size(many) < 100001
@@ -322,7 +415,36 @@ fn test_tcp() -> int:
   call: same(blob_as_text(sock_receive(smuggle, 12, 1, 2000.0)), "HTTP/1.1 400", "chunked bodies refused")
   call: sock_close(smuggle)
   call: check(tcp_connect("127.0.0.1", 1, 500) == native_null(), "closed port")
+  call: same(sock_error(), "dial tcp 127.0.0.1:1: connect: connection refused", "connect error")
+  call: check(tcp_connect("no-such-host.invalid", 80, 500) == native_null(), "unknown host")
+  call: same(sock_error(), "dial tcp: lookup no-such-host.invalid: no such host", "lookup error")
   return: 0
+
+fn close_listener(unused int) -> int:
+  call: task_sleep(100.0)
+  return: sock_close(listener)
+
+global listener ptr: native_null()
+
+fn test_tcp_server() -> int:
+  set listener: tcp_listen("127.0.0.1", 0)
+  call: check(listener != native_null() and sock_port(listener) > 0, "listen")
+  call: check(tcp_listen("127.0.0.1", sock_port(listener)) == native_null(), "port in use")
+  call: check(tcp_accept(listener, 20.0) == native_null(), "accept timeout")
+  set client: tcp_connect("127.0.0.1", sock_port(listener), 1000)
+  set peer: tcp_accept(listener, 2000.0)
+  call: sock_send(client, blob_text("hello"))
+  call: same(blob_as_text(sock_receive(peer, 5, 1, 2000.0)), "hello", "accepted connection")
+  call: check(sock_receive(client, 4, 1, 30.0) == native_null() and regex_test("^read tcp 127.0.0.1:\\d+->127.0.0.1:\\d+: i/o timeout$", sock_error()), "read timeout: " + sock_error())
+  call: sock_send(peer, blob_text("ab"))
+  call: sock_close(peer)
+  call: check(sock_receive(client, 4, 1, 2000.0) == native_null(), "short read")
+  call: same(sock_error(), "unexpected EOF", "short read error")
+  call: check(sock_receive(client, 4, 1, 2000.0) == native_null(), "end of stream")
+  call: same(sock_error(), "EOF", "end of stream error")
+  call: sock_close(client)
+  call: ow_rt_spawn(native_callback("close_listener"), "")
+  return: check(tcp_accept(listener, 5000.0) == native_null(), "close wakes accept")
 
 main:
   call: runtime_start()
@@ -333,10 +455,12 @@ main:
   call: test_text()
   call: test_time_and_files()
   call: test_crypto()
+  call: test_es256()
   call: test_database()
   call: test_http()
   call: test_websocket()
   call: test_tcp()
+  call: test_tcp_server()
   call: runtime_stop()
   call: same(queue_pop("server-done", 5000.0), "1", "clean stop")
   while: task_count() > 0

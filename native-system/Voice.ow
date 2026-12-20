@@ -1,7 +1,7 @@
 import "Runtime.ow"
 
-# Optional: sends Opus audio to a Discord voice server. Build with -DOW_VOICE and
-# link libsodium (OpenSSL 3.2 or newer). See docs/native-runtime.md.
+# Optional: sends Opus audio to a Discord voice server. Link ow_runtime_voice.c
+# and libsodium (OpenSSL 3.2 or newer). See docs/native-runtime.md.
 #
 # A connection has a name of your choice. Packets leave every 20 ms from a thread
 # of their own, whatever the program is doing. Functions return -1 (or 0 for

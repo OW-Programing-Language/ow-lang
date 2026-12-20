@@ -1,7 +1,7 @@
 import "Voice.ow"
 
-# For tests: the receiving side of a Discord voice server. Build with
-# -DOW_VOICE -DOW_VOICE_PEER. See ow_runtime_voice_peer.c for the report's fields.
+# For tests: the receiving side of a Discord voice server. Link
+# ow_runtime_voice.c and ow_runtime_voice_peer.c; see the latter for the report's fields.
 
 extern fn ow_rt_voice_peer_listen(port int) -> ptr
 extern fn ow_rt_voice_peer_port(peer ptr) -> int
