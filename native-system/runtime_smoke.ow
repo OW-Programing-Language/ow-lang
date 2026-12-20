@@ -14,6 +14,12 @@ fn check(ok int, what string) -> int:
 fn same(actual string, expected string, what string) -> int:
   return: check(actual == expected, what + " got [" + actual + "]")
 
+fn long_text(size int) -> string:
+  set out: "x"
+  while: len(out) < size
+    set out: out + out
+  return: text_sub(out, 0, size)
+
 # Another task sends on a socket it knows only by name.
 fn send_by_name(unused int) -> int:
   return: ws_send(ws_named("smoke"), "named")
@@ -56,6 +62,9 @@ fn handle_request(unused int) -> int:
     case "/slow":
       call: task_sleep(300.0)
       call: request_reply_text(request, 200, "text/plain", "slow")
+    case "/headers":
+      call: check(request_reply_with(request, 206, "no colon", blob_text("")) != 0, "bad header refused")
+      call: request_reply_with(request, 206, "Content-Range: bytes 2-4/5\nX-More: a: b\nX-Long: " + long_text(3000), blob_text("cde"))
     case "/forgotten":
       return: 0
     default:
@@ -268,6 +277,10 @@ fn test_http() -> int:
     call: same(queue_pop("slow", 5000.0), "slow", "parallel request")
     set i: i + 1
   call: check(time_now() - before < 1.5, "requests run in parallel")
+  set reply: http_text("GET", "http://127.0.0.1:" + port + "/headers", "", "")
+  call: check(http_status(reply) == 206 and http_body(reply) == "cde", "reply with headers")
+  call: same(http_header(reply, "content-range") + http_header(reply, "x-more"), "bytes 2-4/5a: b", "reply headers")
+  call: check(len(http_header(reply, "x-long")) == 3000, "long reply header")
   return: 0
 
 fn test_websocket() -> int:

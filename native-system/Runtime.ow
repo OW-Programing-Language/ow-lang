@@ -168,6 +168,7 @@ extern fn ow_rt_request_peer(handle ptr) -> ptr
 extern fn ow_rt_request_header(handle ptr, name string) -> ptr
 extern fn ow_rt_request_body(handle ptr) -> ptr
 extern fn ow_rt_request_reply(handle ptr, status int, kind string, blob ptr) -> int
+extern fn ow_rt_request_reply_with(handle ptr, status int, headers string, blob ptr) -> int
 extern fn ow_rt_request_websocket(handle ptr) -> ptr
 extern fn ow_rt_tcp_connect(host string, port int, timeout_ms int) -> ptr
 extern fn ow_rt_udp_connect(host string, port int) -> ptr
@@ -496,6 +497,8 @@ fn request_body(handle ptr) -> ptr:
   return: ow_rt_request_body(handle)
 fn request_reply(handle ptr, status int, kind string, blob ptr) -> int:
   return: ow_rt_request_reply(handle, status, kind, blob)
+fn request_reply_with(handle ptr, status int, headers string, blob ptr) -> int:
+  return: ow_rt_request_reply_with(handle, status, headers, blob)
 fn request_websocket(handle ptr) -> ptr:
   return: ow_rt_request_websocket(handle)
 fn tcp_connect(host string, port int, timeout_ms int) -> ptr:

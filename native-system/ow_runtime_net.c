@@ -463,7 +463,7 @@ static const char *reason(int s) {
     }
 }
 static void answer(int fd, int status, const char *headers, const void *body, size_t n) {
-    char head[512];
+    char head[4096 + 256]; /* room for ow_rt_request_reply_with */
     int h = snprintf(head, sizeof(head), "HTTP/1.1 %d %s\r\n%sContent-Length: %zu\r\nConnection: close\r\n\r\n", status, reason(status), headers, n);
     if (!write_all(fd, head, (size_t)h, 5000)) write_all(fd, body, n, 5000);
 }
@@ -669,12 +669,27 @@ const char *ow_rt_request_header(void *h, const char *name) {
     return h && name ? find_header(((struct request *)h)->head, name) : NULL;
 }
 void *ow_rt_request_body(void *h) { return blob_copy(h ? ((struct request *)h)->body : NULL); }
+int ow_rt_request_reply_with(void *h, int status, const char *headers, void *blob);
 int ow_rt_request_reply(void *h, int status, const char *type, void *blob) {
+    char head[256] = "";
+    if (!type || strlen(type) > 200 || strpbrk(type, "\r\n")) return -1;
+    if (*type) snprintf(head, sizeof(head), "Content-Type: %s", type);
+    return ow_rt_request_reply_with(h, status, head, blob);
+}
+/* headers: "Name: value" lines. Content-Length and Connection are added. */
+int ow_rt_request_reply_with(void *h, int status, const char *headers, void *blob) {
     struct request *r = h;
     struct ow_blob *b = blob;
-    if (!r || r->answered || status < 200 || status > 599 || !type || strlen(type) > 200 || strpbrk(type, "\r\n")) return -1;
-    char head[256] = "";
-    if (*type) snprintf(head, sizeof(head), "Content-Type: %s\r\n", type);
+    if (!r || r->answered || status < 200 || status > 599 || !headers || strchr(headers, '\r')) return -1;
+    char head[4096];
+    size_t used = 0;
+    for (const char *line = headers; *line;) {
+        size_t n = strcspn(line, "\n");
+        if (n && (!memchr(line, ':', n) || used + n + 3 > sizeof(head))) return -1;
+        if (n) used += (size_t)snprintf(head + used, sizeof(head) - used, "%.*s\r\n", (int)n, line);
+        line += n + (line[n] == '\n');
+    }
+    head[used] = 0;
     r->answered = 1;
     ow_rt_leave();
     answer(r->fd, status, head, b ? (void *)b->data : "", b ? b->len : 0);
