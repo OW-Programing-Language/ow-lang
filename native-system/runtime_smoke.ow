@@ -495,6 +495,59 @@ fn test_tcp_server() -> int:
   call: ow_rt_spawn(native_callback("close_listener"), "")
   return: check(tcp_accept(listener, 5000.0) == native_null(), "close wakes accept")
 
+global relay_near ptr: native_null()
+global relay_far ptr: native_null()
+
+fn relay_task(unused int) -> int:
+  set code: sock_relay(relay_near, relay_far, text_to_float(task_payload()))
+  call: sock_close(relay_near)
+  call: sock_close(relay_far)
+  return: queue_push("relay", "" + code)
+
+global relay_client ptr: native_null()
+
+fn relay_read(unused int) -> int:
+  call: task_sleep(200.0)
+  return: queue_push("relay-read", blob_hex(crypto_digest("sha256", sock_receive(relay_client, text_to_int(task_payload()), 1, 9000.0))))
+
+# client - relay_near = relay_far - server
+fn test_relay() -> int:
+  call: same(net_lookup("127.0.0.1") + " " + net_lookup("0x7f.1") + " " + net_lookup("::1"), "127.0.0.1 127.0.0.1 ::1", "numeric addresses")
+  call: check(regex_test("(?m)^(127\\.0\\.0\\.1|::1)$", net_lookup("localhost")), "lookup")
+  call: same(net_lookup("no-such-host.invalid") + net_lookup(""), "", "unknown host")
+  set round: 0
+  while: round < 2
+    set listener: tcp_listen("127.0.0.1", 0)
+    set client: tcp_connect("127.0.0.1", sock_port(listener), 1000)
+    set relay_near: tcp_accept(listener, 2000.0)
+    set relay_far: tcp_connect("127.0.0.1", sock_port(listener), 1000)
+    set server: tcp_accept(listener, 2000.0)
+    call: sock_close(listener)
+    if: round == 0
+      call: ow_rt_spawn(native_callback("relay_task"), "5000")
+      call: sock_send(client, blob_text("question"))
+      call: same(blob_as_text(sock_receive(server, 8, 1, 2000.0)), "question", "relay forth")
+      # More than the buffers in between hold, read slowly.
+      set many: blob_text("0123456789")
+      while: blob_size(many) < 3000000
+        call: blob_append(many, blob_slice(many, 0, blob_size(many)))
+      set relay_client: client
+      call: ow_rt_spawn(native_callback("relay_read"), "" + blob_size(many))
+      call: sock_send(server, many)
+      call: same(queue_pop("relay-read", 10000.0), blob_hex(crypto_digest("sha256", many)), "relay back")
+      call: sock_close(server)
+      call: check(sock_receive(client, 1, 1, 2000.0) == native_null() and sock_error() == "EOF", "relay passes the end on")
+      call: sock_close(client)
+      call: same(queue_pop("relay", 5000.0), "0", "relay ends")
+    else:
+      call: ow_rt_spawn(native_callback("relay_task"), "50")
+      call: same(queue_pop("relay", 5000.0), "-1", "relay gives up in silence")
+      call: check(sock_receive(client, 1, 1, 2000.0) == native_null(), "idle relay closed")
+      call: sock_close(client)
+      call: sock_close(server)
+    set round: round + 1
+  return: check(sock_relay(native_null(), native_null(), 50.0) == -1, "relay without sockets")
+
 main:
   call: runtime_start()
   call: ow_rt_spawn(native_callback("serve_requests"), "")
@@ -511,6 +564,7 @@ main:
   call: test_websocket()
   call: test_tcp()
   call: test_tcp_server()
+  call: test_relay()
   call: runtime_stop()
   call: same(queue_pop("server-done", 5000.0), "1", "clean stop")
   while: task_count() > 0

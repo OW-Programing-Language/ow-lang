@@ -854,6 +854,71 @@ void *ow_rt_sock_receive(void *h, int max, int exact, double timeout_ms) {
     sock_drop(s);
     return ok ? b : NULL;
 }
+/* The numeric addresses of a host, one per line; empty when it is unknown.
+ * Connecting to one of them reaches exactly the address that was checked. */
+const char *ow_rt_net_lookup(const char *host) {
+    struct addrinfo hints = { .ai_socktype = SOCK_STREAM, .ai_family = AF_UNSPEC }, *list = NULL;
+    char out[4096] = "", one[NI_MAXHOST];
+    size_t used = 0;
+    if (!host || !*host) return ow_rt_text(strdup(""));
+    char *name = ow_rt_must(strdup(host));
+    ow_rt_leave();
+    if (getaddrinfo(name, NULL, &hints, &list)) list = NULL;
+    for (struct addrinfo *a = list; a; a = a->ai_next) {
+        if (getnameinfo(a->ai_addr, a->ai_addrlen, one, sizeof(one), NULL, 0, NI_NUMERICHOST)) continue;
+        size_t n = strlen(one);
+        if (used + n + 2 > sizeof(out)) break;
+        used += (size_t)snprintf(out + used, sizeof(out) - used, "%s%s", used ? "\n" : "", one);
+    }
+    if (list) freeaddrinfo(list);
+    free(name);
+    ow_rt_enter();
+    return ow_rt_text(strdup(out));
+}
+/* Copies both ways between two connections until one side ends; everything it
+ * sent has been passed on by then. 0 at such an end, -1 when a connection fails
+ * or nothing moves for idle_ms. Close both afterwards. */
+struct flow { char data[65536]; size_t at, len; };
+static int relay(const int fd[2], struct flow *way, double idle_ms) { /* way[i]: what fd[i] sent */
+    for (;;) {
+        struct pollfd p[2];
+        for (int i = 0; i < 2; i++) {
+            p[i].events = (short)((way[i].len ? 0 : POLLIN) | (way[!i].len ? POLLOUT : 0));
+            p[i].fd = p[i].events ? fd[i] : -1; /* else a hang-up would be reported again and again */
+            p[i].revents = 0;
+        }
+        int ready = poll(p, 2, idle_ms > 1e9 ? 1000000000 : (int)idle_ms + 1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) return -1;
+        for (int i = 0; i < 2; i++) {
+            struct flow *in = &way[i], *out = &way[!i];
+            if (out->len && p[i].revents) {
+                ssize_t n = send(fd[i], out->data + out->at, out->len, MSG_NOSIGNAL | MSG_DONTWAIT);
+                if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return -1;
+                if (n > 0) { out->at += (size_t)n; out->len -= (size_t)n; }
+            }
+            if ((p[i].events & POLLIN) && p[i].revents) {
+                ssize_t n = recv(fd[i], in->data, sizeof(in->data), MSG_DONTWAIT);
+                if (!n) return 0;
+                if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return -1;
+                if (n > 0) { in->at = 0; in->len = (size_t)n; }
+            }
+        }
+    }
+}
+int ow_rt_sock_relay(void *a, void *b, double idle_ms) {
+    struct sock *s = a, *t = b;
+    if (!s || !t || s == t || s->closed || t->closed || idle_ms <= 0) return -1;
+    struct flow *way = ow_rt_must(calloc(2, sizeof(*way)));
+    int fd[2] = { s->fd, t->fd };
+    s->users++; t->users++;
+    ow_rt_leave();
+    int rc = relay(fd, way, idle_ms);
+    ow_rt_enter();
+    sock_drop(s); sock_drop(t);
+    free(way);
+    return rc;
+}
 /* Wakes a task blocked on the socket, then frees the handle. */
 int ow_rt_sock_close(void *h) {
     struct sock *s = h;
