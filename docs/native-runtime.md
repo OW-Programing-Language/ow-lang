@@ -92,7 +92,7 @@ current task and are freed when it ends. Never free them yourself.
 | HTTP client | http and https, certificates verified, no redirects unless `redirects` is set, never from https to http; 30 s and 16 MiB by default (`timeout_ms`, `max_bytes`) |
 | HTTP server | one request per connection, 64 KiB of headers, 10 s to send the request, 128 at a time; chunked bodies are refused; TLS belongs in a reverse proxy |
 | WebSocket | whole messages up to 64 MiB; the client needs a libcurl built with WebSocket support (Debian 13 has it) |
-| TCP | `tcp_listen`/`tcp_accept` for servers; `sock_error()` tells why this task's last socket call failed |
+| TCP | `tcp_listen`/`tcp_accept` for servers; `sock_error()` tells why this task's last socket call failed; `net_lookup` gives a host's numeric addresses, so a program can check one and connect to exactly that; `sock_relay` copies both ways between two connections |
 | Regular expressions | PCRE2 with its default backtracking limit; an expression that hits it counts as no match |
 | Processes | arguments are passed directly, never through a shell; stderr is dropped (0), merged into the output (1) or kept for `proc_errors` (2) |
 | Files | writes replace the file in one step, so a crash cannot truncate it |

@@ -179,6 +179,8 @@ extern fn ow_rt_tcp_accept(handle ptr, timeout_ms float) -> ptr
 extern fn ow_rt_sock_send(handle ptr, blob ptr) -> int
 extern fn ow_rt_sock_receive(handle ptr, limit int, exact int, timeout_ms float) -> ptr
 extern fn ow_rt_sock_close(handle ptr) -> int
+extern fn ow_rt_net_lookup(host string) -> ptr
+extern fn ow_rt_sock_relay(first ptr, second ptr, idle_ms float) -> int
 
 # Tasks, queues, time, files, processes
 fn pool_mark() -> int:
@@ -523,6 +525,10 @@ fn sock_receive(handle ptr, limit int, exact int, timeout_ms float) -> ptr:
   return: ow_rt_sock_receive(handle, limit, exact, timeout_ms)
 fn sock_close(handle ptr) -> int:
   return: ow_rt_sock_close(handle)
+fn net_lookup(host string) -> string:
+  return: system_text(ow_rt_net_lookup(host))
+fn sock_relay(first ptr, second ptr, idle_ms float) -> int:
+  return: ow_rt_sock_relay(first, second, idle_ms)
 
 # Shorthand for objects: missing keys and other types read as "", 0 or 0.0.
 fn json_string(doc ptr, key string) -> string:
